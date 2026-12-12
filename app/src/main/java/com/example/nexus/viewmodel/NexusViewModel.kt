@@ -4,10 +4,10 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.R
 import com.example.data.CloudHistoryRepository
 import com.example.data.CloudHistoryUiState
 import com.example.data.CloudScanReport
+import com.example.data.resolveFirestoreDatabaseId
 import com.example.model.DnsBenchmarkResult
 import com.example.model.GameProfile
 import com.example.network.NetworkMonitor
@@ -33,6 +33,7 @@ import com.example.nexus.model.ShizukuStatusInfo
 import com.example.nexus.model.UpdateCenterState
 import com.example.nexus.model.UpdateStatus
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -99,9 +100,7 @@ class NexusViewModel(
     private val updateManager = UpdateCenterManager(appContext)
 
     private val cloudRepository: CloudHistoryRepository by lazy {
-        val db = FirebaseFirestore.getInstance(
-            appContext.getString(R.string.firestore_database_id),
-        )
+        val db = FirebaseFirestore.getInstance(resolveFirestoreDatabaseId(appContext))
         CloudHistoryRepository(db)
     }
 
@@ -482,6 +481,10 @@ class NexusViewModel(
      * Never called automatically without the user tapping "Save to Cloud".
      */
     fun saveLatestScanToCloudWithConsent() {
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "Firebase is not configured in this build.") }
+            return
+        }
         val user = Firebase.auth.currentUser
         if (user == null) {
             _uiState.update { it.copy(snackbarMessage = "Sign in with Google first to save a cloud backup.") }
@@ -521,6 +524,7 @@ class NexusViewModel(
     }
 
     fun deleteCloudReport(reportId: String) {
+        if (FirebaseApp.getApps(appContext).isEmpty()) return
         val uid = Firebase.auth.currentUser?.uid ?: return
         viewModelScope.launch {
             cloudRepository.deleteReport(uid, reportId)

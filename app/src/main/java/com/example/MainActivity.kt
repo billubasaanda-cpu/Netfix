@@ -78,6 +78,7 @@ import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.MutedSteel
 import com.example.ui.theme.NexusTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
@@ -128,15 +129,22 @@ private fun NexusOsAppRoot() {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var currentTab by rememberSaveable { mutableStateOf(NexusDestination.DASHBOARD) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val isFirebaseInitialized = remember { FirebaseApp.getApps(appContext).isNotEmpty() }
+    var currentUser by remember {
+        mutableStateOf(if (isFirebaseInitialized) Firebase.auth.currentUser else null)
+    }
 
     // Reactive Firebase Auth listener — Firestore reads/writes ONLY attach while authenticated
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(isFirebaseInitialized) {
+        if (!isFirebaseInitialized) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(currentUser?.uid) {

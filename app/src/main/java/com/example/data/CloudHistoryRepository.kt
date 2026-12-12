@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
 import com.example.model.DetectedIssue
 import com.example.model.GameProfile
 import com.example.model.NetworkScanSnapshot
@@ -23,18 +22,32 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+private const val FIRESTORE_DATABASE_ID_RES = "firestore_database_id"
+
+fun resolveFirestoreDatabaseId(context: Context): String {
+    val appCtx = context.applicationContext
+    val resId = appCtx.resources.getIdentifier(
+        FIRESTORE_DATABASE_ID_RES,
+        "string",
+        appCtx.packageName,
+    )
+    if (resId != 0) {
+        val value = runCatching { appCtx.getString(resId).trim() }.getOrNull()
+        if (!value.isNullOrBlank()) return value
+    }
+    error("Firestore database ID resource 'firestore_database_id' is not configured.")
+}
+
 /**
  * Authenticated Firestore repository targeting the provisioned named database ID
- * (`R.string.firestore_database_id`) with strict user-scoped isolation under `/users/{uid}`.
+ * (`firestore_database_id`) with strict user-scoped isolation under `/users/{uid}`.
  */
 class CloudHistoryRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id),
-        ),
+        FirebaseFirestore.getInstance(resolveFirestoreDatabaseId(context)),
     )
 
     private fun requireUserId(): String {
