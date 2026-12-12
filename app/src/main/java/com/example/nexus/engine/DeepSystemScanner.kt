@@ -1,6 +1,8 @@
 package com.example.nexus.engine
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
@@ -25,12 +27,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 5-Module Deep Android System Scanner:
- * A. Android System Scan
- * B. Custom ROM Scan
- * C. Network Scan (real DNS, TCP RTT ping/jitter/packet loss, transport, VPN)
- * D. Gaming Scan (installed games via Play-policy-safe <queries>, thermal, RAM, latency)
- * E. Storage Scan (StatFs headroom, accessible app cache, transparent SELinux boundaries)
+ * Multi-module Android System Diagnostic Engine.
+ * Supports full-device scans and independent per-module scans across:
+ * - SYSTEM (RAM, storage, battery, thermal, security patch)
+ * - NETWORK (DNS, connectivity, latency, packet loss, stability)
+ * - CUSTOM ROM (ROM detection, build properties, config access, kernel)
+ * - GAMING (user-selected genuinely installed games only — never auto-adds games or touches game files)
+ * - STORAGE (StatFs headroom, accessible app cache, scoped storage boundaries)
  */
 class DeepSystemScanner(
     private val context: Context,
@@ -38,103 +41,152 @@ class DeepSystemScanner(
     private val networkScanner: NetworkScanner,
     private val networkMonitor: NetworkMonitor,
 ) {
-    private val knownGamePackages = listOf(
-        "com.pubg.imobile" to "BGMI (Battlegrounds Mobile India)",
-        "com.tencent.ig" to "PUBG Mobile",
-        "com.mojang.minecraftpe" to "Minecraft",
-        "com.activision.callofduty.shooter" to "Call of Duty: Mobile",
-        "com.dts.freefireth" to "Free Fire",
-        "com.dts.freefiremax" to "Free Fire MAX",
-        "com.miHoYo.GenshinImpact" to "Genshin Impact",
-        "com.mobile.legends" to "Mobile Legends: Bang Bang",
-        "com.roblox.client" to "Roblox",
-        "com.supercell.clashroyale" to "Clash Royale",
-        "com.supercell.brawlstars" to "Brawl Stars",
-        "com.gameloft.android.ANMP.GloftA9HM" to "Asphalt Legends",
-        "com.riotgames.league.wildrift" to "League of Legends: Wild Rift",
-    )
+
+    /**
+     * Discovers genuinely installed games on this device using Android's standard
+     * launcher intent query + ApplicationInfo.CATEGORY_GAME metadata.
+     * Never pre-adds or hardcodes BGMI, Valorant, or any other title.
+     */
+    fun detectInstalledGames(): List<InstalledGameInfo> {
+        val pm = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolved = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    launcherIntent,
+                    PackageManager.ResolveInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, 0)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val seen = linkedSetOf<String>()
+        val games = mutableListOf<InstalledGameInfo>()
+        for (info in resolved) {
+            val appInfo = info.activityInfo?.applicationInfo ?: continue
+            val pkg = appInfo.packageName ?: continue
+            if (pkg == context.packageName || !seen.add(pkg)) continue
+
+            val isGame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appInfo.category == ApplicationInfo.CATEGORY_GAME
+            } else {
+                @Suppress("DEPRECATION")
+                (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            }
+            if (!isGame) continue
+
+            val label = try {
+                pm.getApplicationLabel(appInfo).toString().ifBlank { pkg }
+            } catch (_: Exception) {
+                pkg
+            }
+            val versionName = try {
+                val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                }
+                pkgInfo.versionName ?: "Installed"
+            } catch (_: Exception) {
+                "Installed"
+            }
+
+            games.add(
+                InstalledGameInfo(
+                    packageName = pkg,
+                    displayName = label,
+                    versionName = versionName,
+                    targetSdk = appInfo.targetSdkVersion,
+                    isCategoryGame = true,
+                ),
+            )
+        }
+        return games.sortedBy { it.displayName.lowercase(Locale.US) }
+    }
 
     suspend fun runFullDeepScan(
+        selectedGamePackage: String? = null,
         onProgress: (DeepScanProgress) -> Unit,
     ): DeepScanResult = withContext(Dispatchers.IO) {
         val completed = mutableListOf<ScanModuleType>()
         val findings = mutableListOf<DiagnosticFinding>()
 
-        // MODULE A: ANDROID SYSTEM SCAN
+        // 1. SYSTEM
         onProgress(
             DeepScanProgress(
                 currentModule = ScanModuleType.ANDROID_SYSTEM,
                 completedModules = completed.toList(),
-                progressFraction = 0.08f,
-                logLine = "Collecting live memory, storage, battery, thermal & security patch telemetry...",
+                progressFraction = 0.10f,
+                logLine = "Inspecting memory, battery, thermal status, and Android security level...",
             ),
         )
         val telemetry = telemetryCollector.collectTelemetry()
         findings.addAll(analyzeAndroidSystem(telemetry))
         completed.add(ScanModuleType.ANDROID_SYSTEM)
 
-        // MODULE B: CUSTOM ROM SCAN
+        // 2. NETWORK
+        onProgress(
+            DeepScanProgress(
+                currentModule = ScanModuleType.NETWORK,
+                completedModules = completed.toList(),
+                progressFraction = 0.30f,
+                logLine = "Running DNS resolution, TCP RTT latency, jitter, and packet loss tests...",
+            ),
+        )
+        val networkSnapshot = runNetworkProbe { netProg ->
+            val scaled = 0.30f + (netProg.progressFraction * 0.25f)
+            onProgress(
+                DeepScanProgress(
+                    currentModule = ScanModuleType.NETWORK,
+                    completedModules = completed.toList(),
+                    progressFraction = scaled.coerceIn(0.30f, 0.55f),
+                    logLine = netProg.liveLogLine,
+                ),
+            )
+        }
+        findings.addAll(analyzeNetwork(telemetry, networkSnapshot))
+        completed.add(ScanModuleType.NETWORK)
+
+        // 3. CUSTOM ROM
         onProgress(
             DeepScanProgress(
                 currentModule = ScanModuleType.CUSTOM_ROM,
                 completedModules = completed.toList(),
-                progressFraction = 0.28f,
-                logLine = "Inspecting ${telemetry.customRomName} build properties, kernel & config file permissions...",
+                progressFraction = 0.65f,
+                logLine = "Auditing ${telemetry.customRomName} build properties, kernel, and config permissions...",
             ),
         )
         findings.addAll(analyzeCustomRom(telemetry))
         completed.add(ScanModuleType.CUSTOM_ROM)
 
-        // MODULE C: NETWORK SCAN
-        onProgress(
-            DeepScanProgress(
-                currentModule = ScanModuleType.NETWORK,
-                completedModules = completed.toList(),
-                progressFraction = 0.45f,
-                logLine = "Running real DNS resolution, TCP RTT latency, jitter & packet loss probes...",
-            ),
-        )
-        val networkSnapshot: NetworkScanSnapshot? = try {
-            networkScanner.runCompleteScan(
-                activeGame = GameProfile.GENERAL,
-                onProgress = { netProg ->
-                    val scaled = 0.45f + (netProg.progressFraction * 0.25f)
-                    onProgress(
-                        DeepScanProgress(
-                            currentModule = ScanModuleType.NETWORK,
-                            completedModules = completed.toList(),
-                            progressFraction = scaled.coerceIn(0.45f, 0.70f),
-                            logLine = "Network: ${netProg.liveLogLine}",
-                        ),
-                    )
-                },
-            )
-        } catch (_: Exception) {
-            null
-        }
-        findings.addAll(analyzeNetwork(telemetry, networkSnapshot))
-        completed.add(ScanModuleType.NETWORK)
-
-        // MODULE D: GAMING SCAN
+        // 4. GAMING
         onProgress(
             DeepScanProgress(
                 currentModule = ScanModuleType.GAMING,
                 completedModules = completed.toList(),
-                progressFraction = 0.76f,
-                logLine = "Scanning installed gaming packages, thermal headroom, RAM & background traffic...",
+                progressFraction = 0.80f,
+                logLine = "Checking thermal headroom, RAM pressure, network stability, and selected game compatibility...",
             ),
         )
         val installedGames = detectInstalledGames()
-        findings.addAll(analyzeGamingReadiness(telemetry, networkSnapshot, installedGames))
+        val selectedGame = installedGames.firstOrNull { it.packageName == selectedGamePackage }
+        findings.addAll(analyzeGamingReadiness(telemetry, networkSnapshot, installedGames, selectedGame))
         completed.add(ScanModuleType.GAMING)
 
-        // MODULE E: STORAGE SCAN
+        // 5. STORAGE
         onProgress(
             DeepScanProgress(
                 currentModule = ScanModuleType.STORAGE,
                 completedModules = completed.toList(),
-                progressFraction = 0.90f,
-                logLine = "Inspecting internal storage pressure & accessible application cache...",
+                progressFraction = 0.92f,
+                logLine = "Measuring internal storage headroom and accessible app cache...",
             ),
         )
         val reclaimableCacheBytes = calculateAppCacheBytes()
@@ -146,27 +198,138 @@ class DeepSystemScanner(
                 currentModule = ScanModuleType.STORAGE,
                 completedModules = completed.toList(),
                 progressFraction = 1f,
-                logLine = "Deep scan complete. Calculating evidence-based system health score...",
+                logLine = "Scan complete. Computed deterministic health score from verified evidence.",
             ),
         )
 
+        buildResult(
+            telemetry = telemetry,
+            networkSnapshot = networkSnapshot,
+            findings = findings,
+            installedGames = installedGames,
+            reclaimableCacheBytes = reclaimableCacheBytes,
+            selectedGamePackage = selectedGame?.packageName,
+        )
+    }
+
+    /**
+     * Independently inspects a single diagnostic module and merges its fresh evidence
+     * into the current scan result without inventing unrelated module metrics.
+     */
+    suspend fun runModuleScan(
+        module: ScanModuleType,
+        selectedGamePackage: String? = null,
+        previousResult: DeepScanResult? = null,
+        onProgress: (DeepScanProgress) -> Unit,
+    ): DeepScanResult = withContext(Dispatchers.IO) {
+        onProgress(
+            DeepScanProgress(
+                currentModule = module,
+                completedModules = emptyList(),
+                progressFraction = 0.25f,
+                logLine = "Running independent ${module.label} inspection...",
+            ),
+        )
+
+        val telemetry = telemetryCollector.collectTelemetry()
+        var networkSnapshot = previousResult?.networkSnapshot
+        var installedGames = previousResult?.installedGames ?: detectInstalledGames()
+        var cacheBytes = previousResult?.reclaimableAppCacheBytes ?: calculateAppCacheBytes()
+
+        val moduleFindings = when (module) {
+            ScanModuleType.ANDROID_SYSTEM -> analyzeAndroidSystem(telemetry)
+            ScanModuleType.CUSTOM_ROM -> analyzeCustomRom(telemetry)
+            ScanModuleType.NETWORK -> {
+                networkSnapshot = runNetworkProbe { netProg ->
+                    onProgress(
+                        DeepScanProgress(
+                            currentModule = ScanModuleType.NETWORK,
+                            completedModules = emptyList(),
+                            progressFraction = (0.25f + netProg.progressFraction * 0.65f).coerceIn(0.25f, 0.90f),
+                            logLine = netProg.liveLogLine,
+                        ),
+                    )
+                }
+                analyzeNetwork(telemetry, networkSnapshot)
+            }
+            ScanModuleType.GAMING -> {
+                installedGames = detectInstalledGames()
+                if (networkSnapshot == null && telemetry.networkConnected) {
+                    networkSnapshot = runNetworkProbe {}
+                }
+                val selectedGame = installedGames.firstOrNull { it.packageName == selectedGamePackage }
+                analyzeGamingReadiness(telemetry, networkSnapshot, installedGames, selectedGame)
+            }
+            ScanModuleType.STORAGE -> {
+                cacheBytes = calculateAppCacheBytes()
+                analyzeStorage(telemetry, cacheBytes)
+            }
+        }
+
+        onProgress(
+            DeepScanProgress(
+                currentModule = module,
+                completedModules = listOf(module),
+                progressFraction = 1f,
+                logLine = "${module.label} inspection completed.",
+            ),
+        )
+
+        val retainedFindings = previousResult?.findings
+            ?.filterNot { it.module == module }
+            .orEmpty()
+
+        val combined = retainedFindings + moduleFindings
+
+        buildResult(
+            telemetry = telemetry,
+            networkSnapshot = networkSnapshot,
+            findings = combined,
+            installedGames = installedGames,
+            reclaimableCacheBytes = cacheBytes,
+            selectedGamePackage = selectedGamePackage,
+        )
+    }
+
+    private suspend fun runNetworkProbe(
+        onProgress: (com.example.model.ScanProgress) -> Unit,
+    ): NetworkScanSnapshot? {
+        return try {
+            networkScanner.runCompleteScan(
+                activeGame = GameProfile.GENERAL,
+                onProgress = onProgress,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun buildResult(
+        telemetry: DeviceTelemetrySnapshot,
+        networkSnapshot: NetworkScanSnapshot?,
+        findings: List<DiagnosticFinding>,
+        installedGames: List<InstalledGameInfo>,
+        reclaimableCacheBytes: Long,
+        selectedGamePackage: String?,
+    ): DeepScanResult {
         val sortedFindings = findings.sortedBy { it.status.sortOrder }
         val healthScore = calculateEvidenceHealthScore(sortedFindings)
-
-        DeepScanResult(
+        val basis = "${sortedFindings.count { it.status == DiagnosticStatus.HEALTHY }} healthy · " +
+            "${sortedFindings.count { it.status == DiagnosticStatus.WARNING }} warning · " +
+            "${sortedFindings.count { it.status == DiagnosticStatus.CRITICAL }} critical"
+        return DeepScanResult(
             timestampMs = System.currentTimeMillis(),
             deviceSnapshot = telemetry.copy(
-                livePingMs = networkSnapshot?.coreLatencyStats?.avgPingMs,
+                livePingMs = networkSnapshot?.coreLatencyStats?.avgPingMs ?: telemetry.livePingMs,
                 computedHealthScore = healthScore,
-                healthScoreBasis = "${sortedFindings.count { it.status == DiagnosticStatus.HEALTHY }} healthy, " +
-                    "${sortedFindings.count { it.status == DiagnosticStatus.WARNING }} warning, " +
-                    "${sortedFindings.count { it.status == DiagnosticStatus.CRITICAL }} critical",
+                healthScoreBasis = basis,
             ),
             networkSnapshot = networkSnapshot,
             findings = sortedFindings,
             healthScore = healthScore,
             installedGames = installedGames,
             reclaimableAppCacheBytes = reclaimableCacheBytes,
+            inspectedGamePackage = selectedGamePackage,
         )
     }
 
@@ -191,16 +354,16 @@ class DeepSystemScanner(
                 title = when (ramStatus) {
                     DiagnosticStatus.CRITICAL -> "Critical Memory Pressure ($ramPct% Used)"
                     DiagnosticStatus.WARNING -> "Elevated RAM Usage ($ramPct% Used)"
-                    DiagnosticStatus.HEALTHY -> "Memory Headroom Healthy ($ramPct% Used)"
+                    DiagnosticStatus.HEALTHY -> "Memory Headroom Nominal ($ramPct% Used)"
                     DiagnosticStatus.UNABLE_TO_INSPECT -> "RAM Telemetry Unavailable"
                 },
                 status = ramStatus,
-                technicalExplanation = "Android's ActivityManager reports ${freeRamMb} MB available out of ${totalRamMb} MB total RAM (lowMemory=${t.isLowMemory}).",
-                evidence = "Available: ${freeRamMb} MB / Total: ${totalRamMb} MB ($ramPct% used)",
-                possibleCause = if (ramStatus == DiagnosticStatus.HEALTHY) "Background memory allocation is balanced." else "Heavy background services, cached apps, or memory-intensive launchers consuming RAM.",
-                recommendedFix = if (ramStatus == DiagnosticStatus.HEALTHY) "No action required." else "Close unused background apps or inspect Running Services in Developer Options / App Settings.",
+                technicalExplanation = "ActivityManager reports $freeRamMb MB available of $totalRamMb MB total RAM (lowMemory=${t.isLowMemory}).",
+                evidence = "Available: $freeRamMb MB / Total: $totalRamMb MB ($ramPct% used)",
+                possibleCause = if (ramStatus == DiagnosticStatus.HEALTHY) "Background memory allocation is balanced." else "Persistent background services or heavy foreground tasks reducing available memory.",
+                recommendedFix = if (ramStatus == DiagnosticStatus.HEALTHY) "No action required." else "Review running services in Developer Options or restrict unused background apps in Settings.",
                 repairActionId = if (ramStatus == DiagnosticStatus.WARNING || ramStatus == DiagnosticStatus.CRITICAL) "open_dev_or_apps" else null,
-                repairButtonLabel = if (ramStatus == DiagnosticStatus.WARNING || ramStatus == DiagnosticStatus.CRITICAL) "Inspect System Apps" else null,
+                repairButtonLabel = if (ramStatus == DiagnosticStatus.WARNING || ramStatus == DiagnosticStatus.CRITICAL) "Inspect Data & Apps" else null,
                 settingsTarget = if (ramStatus == DiagnosticStatus.WARNING || ramStatus == DiagnosticStatus.CRITICAL) SystemSettingsTarget.DATA_USAGE else null,
             ),
         )
@@ -227,16 +390,16 @@ class DeepSystemScanner(
                 },
                 status = batStatus,
                 technicalExplanation = "BatteryManager reports health=${t.batteryHealthLabel}, status=${t.batteryStatusLabel}, level=${t.batteryPercent ?: "--"}%, voltage=${t.batteryVoltageMv ?: "--"} mV.",
-                evidence = "Health: ${t.batteryHealthLabel} • Temp: ${temp?.let { String.format(Locale.US, "%.1f°C", it) } ?: "N/A"} • Charge: ${t.batteryPercent ?: "--"}%",
-                possibleCause = if (batStatus == DiagnosticStatus.HEALTHY) "Battery pack temperature and health flags are within safe bounds." else "Fast charging during heavy load, high ambient heat, or high-drain background wakelocks.",
-                recommendedFix = if (batStatus == DiagnosticStatus.HEALTHY) "No action required." else "Unplug fast charger while under heavy load and review top battery consumers in Android Battery Settings.",
+                evidence = "Health: ${t.batteryHealthLabel} · Temp: ${temp?.let { String.format(Locale.US, "%.1f°C", it) } ?: "N/A"} · Level: ${t.batteryPercent ?: "--"}%",
+                possibleCause = if (batStatus == DiagnosticStatus.HEALTHY) "Battery pack temperature and health flags are within safe bounds." else "Charging during heavy load, high ambient temperature, or sustained wakelocks.",
+                recommendedFix = if (batStatus == DiagnosticStatus.HEALTHY) "No action required." else "Pause heavy load while charging and review high-drain apps in Android Battery Settings.",
                 repairActionId = if (batStatus != DiagnosticStatus.HEALTHY && batStatus != DiagnosticStatus.UNABLE_TO_INSPECT) "open_battery_settings" else null,
                 repairButtonLabel = if (batStatus != DiagnosticStatus.HEALTHY && batStatus != DiagnosticStatus.UNABLE_TO_INSPECT) "Open Battery Settings" else null,
                 settingsTarget = if (batStatus != DiagnosticStatus.HEALTHY && batStatus != DiagnosticStatus.UNABLE_TO_INSPECT) SystemSettingsTarget.BATTERY_SETTINGS else null,
             ),
         )
 
-        // 3. Thermal Throttling Status
+        // 3. Thermal Status
         val thermalStatus = when {
             t.thermalStatusCode < 0 -> DiagnosticStatus.UNABLE_TO_INSPECT
             t.thermalStatusCode >= PowerManager.THERMAL_STATUS_SEVERE -> DiagnosticStatus.CRITICAL
@@ -248,19 +411,19 @@ class DeepSystemScanner(
                 id = "sys_thermal_state",
                 module = ScanModuleType.ANDROID_SYSTEM,
                 category = RepairCategory.THERMAL,
-                title = "Thermal Status: ${t.thermalStatusLabel}",
+                title = "Thermal State: ${t.thermalStatusLabel}",
                 status = thermalStatus,
-                technicalExplanation = "PowerManager thermal API reports severity code ${t.thermalStatusCode} (${t.thermalStatusLabel}).",
-                evidence = "Thermal API: ${t.thermalStatusLabel}" + (t.thermalHeadroom?.let { " • Headroom: ${String.format(Locale.US, "%.2f", it)}" } ?: ""),
-                possibleCause = if (thermalStatus == DiagnosticStatus.HEALTHY) "SoC thermals are cool with no active throttling." else "Sustained CPU/GPU/5G modem heat triggering Android thermal mitigation.",
-                recommendedFix = if (thermalStatus == DiagnosticStatus.HEALTHY) "No thermal mitigation needed." else "Lower screen brightness, pause background downloads, remove thick thermal-trapping case, and let device cool for 5 minutes.",
+                technicalExplanation = "PowerManager thermal service reports severity code ${t.thermalStatusCode} (${t.thermalStatusLabel}).",
+                evidence = "Thermal API: ${t.thermalStatusLabel}" + (t.thermalHeadroom?.let { " · Headroom: ${String.format(Locale.US, "%.2f", it)}" } ?: ""),
+                possibleCause = if (thermalStatus == DiagnosticStatus.HEALTHY) "No active thermal mitigation." else "Sustained CPU/GPU/modem heat triggering Android thermal throttling.",
+                recommendedFix = if (thermalStatus == DiagnosticStatus.HEALTHY) "No thermal action needed." else "Reduce display brightness, pause background downloads, and allow the chassis to cool.",
                 repairActionId = if (thermalStatus == DiagnosticStatus.WARNING || thermalStatus == DiagnosticStatus.CRITICAL) "open_battery_thermal" else null,
-                repairButtonLabel = if (thermalStatus == DiagnosticStatus.WARNING || thermalStatus == DiagnosticStatus.CRITICAL) "Review High-Drain Apps" else null,
+                repairButtonLabel = if (thermalStatus == DiagnosticStatus.WARNING || thermalStatus == DiagnosticStatus.CRITICAL) "Inspect Battery Usage" else null,
                 settingsTarget = if (thermalStatus == DiagnosticStatus.WARNING || thermalStatus == DiagnosticStatus.CRITICAL) SystemSettingsTarget.BATTERY_SETTINGS else null,
             ),
         )
 
-        // 4. Security Patch Age & Compatibility
+        // 4. Device Compatibility & Security Patch
         val patchAgeDays = parseSecurityPatchAgeDays(t.securityPatch)
         val patchStatus = when {
             patchAgeDays == null -> DiagnosticStatus.UNABLE_TO_INSPECT
@@ -272,12 +435,12 @@ class DeepSystemScanner(
                 id = "sys_security_patch",
                 module = ScanModuleType.ANDROID_SYSTEM,
                 category = RepairCategory.APP_COMPATIBILITY,
-                title = if (patchStatus == DiagnosticStatus.WARNING) "Outdated Security Patch (${t.securityPatch})" else "Android Security Patch (${t.securityPatch})",
+                title = if (patchStatus == DiagnosticStatus.WARNING) "Outdated Security Patch (${t.securityPatch})" else "OS & Security Patch (${t.securityPatch})",
                 status = patchStatus,
-                technicalExplanation = "Device runs ${t.androidVersion} with security patch level ${t.securityPatch}.",
-                evidence = "SDK ${t.sdkInt} • Security Patch: ${t.securityPatch}" + (patchAgeDays?.let { " (~$it days old)" } ?: ""),
-                possibleCause = if (patchStatus == DiagnosticStatus.WARNING) "Device firmware or custom ROM has not received recent Android security bulletins." else "System security patch level is current.",
-                recommendedFix = if (patchStatus == DiagnosticStatus.WARNING) "Check your device manufacturer or custom ROM maintainer for newer OTA security builds." else "No action required.",
+                technicalExplanation = "Running ${t.androidVersion} (API ${t.sdkInt}) on ${t.cpuAbis} with security patch ${t.securityPatch}.",
+                evidence = "SDK ${t.sdkInt} · ABI: ${t.cpuAbis} · Patch: ${t.securityPatch}" + (patchAgeDays?.let { " (~$it days)" } ?: ""),
+                possibleCause = if (patchStatus == DiagnosticStatus.WARNING) "Firmware or custom ROM security bulletin is over 12 months old." else "System platform and security patch level are current.",
+                recommendedFix = if (patchStatus == DiagnosticStatus.WARNING) "Check your OEM or ROM maintainer for newer signed OTA builds." else "No action required.",
                 repairActionId = if (patchStatus == DiagnosticStatus.WARNING) "open_device_info" else null,
                 repairButtonLabel = if (patchStatus == DiagnosticStatus.WARNING) "Open System Info" else null,
                 settingsTarget = if (patchStatus == DiagnosticStatus.WARNING) SystemSettingsTarget.DEVICE_INFO else null,
@@ -290,7 +453,6 @@ class DeepSystemScanner(
     private fun analyzeCustomRom(t: DeviceTelemetrySnapshot): List<DiagnosticFinding> {
         val list = mutableListOf<DiagnosticFinding>()
 
-        // 1. ROM Identity & Build Environment
         val isNonRelease = t.buildType.equals("eng", ignoreCase = true) ||
             t.buildTags.contains("test-keys", ignoreCase = true)
         val romStatus = if (isNonRelease) DiagnosticStatus.WARNING else DiagnosticStatus.HEALTHY
@@ -301,46 +463,48 @@ class DeepSystemScanner(
                 category = RepairCategory.CUSTOM_ROM,
                 title = "${t.customRomName} Build Profile",
                 status = romStatus,
-                technicalExplanation = "Detected OS build '${t.customRomName}' (${t.customRomBuild}), type=${t.buildType}, tags=${t.buildTags}. Custom ROMs like crDroid, LineageOS, and PixelOS are valid configurations; only test-keys or eng builds commonly affect banking/Play Integrity compatibility.",
-                evidence = "ROM: ${t.customRomName} • Type: ${t.buildType} • Tags: ${t.buildTags} • Boot: ${t.verifiedBootState ?: "Not exposed"}",
-                possibleCause = if (isNonRelease) "Build signed with test-keys or compiled as engineering build." else "Standard release-keys or properly configured ROM build.",
-                recommendedFix = if (isNonRelease) "If banking or Play Integrity apps fail, verify whether an official signed release build exists from your ROM maintainer." else "No build profile repair needed.",
+                technicalExplanation = "Detected OS '${t.customRomName}' (${t.customRomBuild}), type=${t.buildType}, tags=${t.buildTags}. Custom ROMs such as crDroid, LineageOS, and PixelOS are valid environments; only test-keys or eng flags typically affect integrity checks.",
+                evidence = "ROM: ${t.customRomName} · Type: ${t.buildType} · Tags: ${t.buildTags} · AVB: ${t.verifiedBootState ?: "Not exposed"}",
+                possibleCause = if (isNonRelease) "Build signed with test-keys or compiled as engineering build." else "Standard release-keys or clean custom ROM build metadata.",
+                recommendedFix = if (isNonRelease) "Verify if an official signed release build is published by your ROM maintainer." else "No build profile repair needed.",
             ),
         )
 
-        // 2. Kernel & Thermal Config Accessibility
         list.add(
             DiagnosticFinding(
                 id = "rom_kernel_inspect",
                 module = ScanModuleType.CUSTOM_ROM,
                 category = RepairCategory.CUSTOM_ROM,
-                title = if (t.kernelAccessible) "Kernel Signature Inspected" else "Kernel /proc/version Restricted",
+                title = if (t.kernelAccessible) "Kernel Metadata Accessible" else "Kernel /proc/version Restricted",
                 status = if (t.kernelAccessible) DiagnosticStatus.HEALTHY else DiagnosticStatus.UNABLE_TO_INSPECT,
-                technicalExplanation = if (t.kernelAccessible) "Successfully read kernel version string from Android runtime/procfs." else "SELinux enforcing policies prevented direct reading of /proc/version without elevated access.",
+                technicalExplanation = if (t.kernelAccessible) "Read kernel version string from Android runtime / procfs." else "SELinux restricted direct access to /proc/version in standard app mode.",
                 evidence = t.kernelVersion,
-                possibleCause = if (t.kernelAccessible) "Standard read-only kernel visibility." else "Android SELinux sandboxing restricts raw kernel procfs nodes for standard apps.",
-                recommendedFix = if (t.kernelAccessible) "No action required." else "Use Level 2 Wireless ADB bridge (`uname -a`) in Advanced Access Center to inspect full kernel metadata.",
+                possibleCause = if (t.kernelAccessible) "Read-only kernel signature exposed normally." else "Android SELinux sandboxing restricts raw procfs nodes.",
+                recommendedFix = if (t.kernelAccessible) "No action required." else "Use the authorized ADB bridge (`uname -a`) in Lab & Access to inspect full kernel metadata.",
                 requiresAdvancedPermission = !t.kernelAccessible,
-                advancedPermissionNote = if (!t.kernelAccessible) "Requires Level 2 ADB bridge or Level 3 Shizuku/Root" else null,
+                advancedPermissionNote = if (!t.kernelAccessible) "Requires Level 2 ADB or Level 3 Shizuku/Root" else null,
             ),
         )
 
-        // 3. System Config File Accessibility Audit
-        val configPaths = listOf("/system/build.prop", "/vendor/build.prop", "/system/etc/hosts")
-        val readableCount = configPaths.count { path ->
+        val configPaths = listOf("/system/build.prop", "/vendor/build.prop", "/product/build.prop", "/system/etc/hosts")
+        val readablePaths = configPaths.filter { path ->
             try {
                 File(path).canRead()
             } catch (_: Exception) {
                 false
             }
         }
-        val thermalDirReadable = try {
-            File("/sys/class/thermal").listFiles()?.isNotEmpty() == true
-        } catch (_: Exception) {
-            false
+        val syntaxIssueCount = readablePaths.sumOf { path ->
+            try {
+                val lines = File(path).readLines()
+                RomConfigManager.inspectConfigFileSyntax(path, lines).size
+            } catch (_: Exception) {
+                0
+            }
         }
         val configStatus = when {
-            readableCount > 0 -> DiagnosticStatus.HEALTHY
+            syntaxIssueCount > 0 -> DiagnosticStatus.WARNING
+            readablePaths.isNotEmpty() -> DiagnosticStatus.HEALTHY
             else -> DiagnosticStatus.UNABLE_TO_INSPECT
         }
         list.add(
@@ -348,14 +512,18 @@ class DeepSystemScanner(
                 id = "rom_config_access",
                 module = ScanModuleType.CUSTOM_ROM,
                 category = RepairCategory.CUSTOM_ROM,
-                title = if (readableCount > 0) "ROM Config Files Accessible ($readableCount/${configPaths.size} Read-Only)" else "Protected System Config Files (SELinux)",
+                title = when {
+                    syntaxIssueCount > 0 -> "Config Syntax Anomalies ($syntaxIssueCount detected)"
+                    readablePaths.isNotEmpty() -> "ROM Config Files Inspected (${readablePaths.size}/${configPaths.size} readable)"
+                    else -> "System Config Files Protected (SELinux)"
+                },
                 status = configStatus,
-                technicalExplanation = "Checked direct read access to /system/build.prop, /vendor/build.prop, /system/etc/hosts, and /sys/class/thermal. Direct writes to system partitions remain safely blocked unless verified Level 3 privilege is granted.",
-                evidence = "Readable config files: $readableCount/${configPaths.size} • Thermal sysfs readable: $thermalDirReadable",
-                possibleCause = "Android Verified Boot & SELinux restrict direct file system access on modern Android versions.",
-                recommendedFix = "Inspect live read-only build properties in the ROM Config Manager tab, or create a JSON backup snapshot before any privileged modifications.",
-                requiresAdvancedPermission = readableCount == 0,
-                advancedPermissionNote = "Write/direct-file inspection requires Level 2 ADB or Level 3 Shizuku/Root",
+                technicalExplanation = "Inspected readable system configuration files for malformed entries or duplicate keys. Protected partitions are never modified without explicit authorization.",
+                evidence = "Readable: ${readablePaths.size}/${configPaths.size} · Syntax issues found: $syntaxIssueCount",
+                possibleCause = if (syntaxIssueCount > 0) "Manual build.prop edits or overlapping overlay entries." else "Android Verified Boot & SELinux govern read/write permissions on system partitions.",
+                recommendedFix = "Open the Config tab to inspect actual file contents, compare safe references, and create a local JSON backup.",
+                requiresAdvancedPermission = readablePaths.isEmpty(),
+                advancedPermissionNote = "Direct modification of protected files requires authorized ADB or Root privileges",
             ),
         )
 
@@ -376,10 +544,10 @@ class DeepSystemScanner(
                     category = RepairCategory.NETWORK,
                     title = "No Validated Internet Connection",
                     status = DiagnosticStatus.CRITICAL,
-                    technicalExplanation = "ConnectivityManager reports active network is disconnected or unreachable during probe.",
-                    evidence = "Transport: ${t.networkTransportLabel} • Validated: ${t.networkValidated}",
-                    possibleCause = "Wi-Fi disconnected, mobile data disabled, Airplane Mode active, or captive portal login required.",
-                    recommendedFix = "Open Android Internet Connectivity panel to reconnect Wi-Fi or toggle mobile data.",
+                    technicalExplanation = "ConnectivityManager reports no active validated network transport.",
+                    evidence = "Transport: ${t.networkTransportLabel} · Validated: ${t.networkValidated}",
+                    possibleCause = "Wi-Fi disconnected, mobile data disabled, Airplane Mode enabled, or captive portal login pending.",
+                    recommendedFix = "Open Android Internet Panel to reconnect Wi-Fi or mobile data.",
                     repairActionId = "open_internet_panel",
                     repairButtonLabel = "Open Internet Panel",
                     settingsTarget = SystemSettingsTarget.INTERNET_PANEL,
@@ -388,7 +556,6 @@ class DeepSystemScanner(
             return list
         }
 
-        // 1. DNS Resolution Diagnostic
         val sysDns = net.systemDnsResolveMs
         val bestDns = net.recommendedDns
         val dnsStatus = when {
@@ -403,15 +570,15 @@ class DeepSystemScanner(
                 category = RepairCategory.DNS,
                 title = when (dnsStatus) {
                     DiagnosticStatus.CRITICAL -> "System DNS Resolution Failing"
-                    DiagnosticStatus.WARNING -> "Slow DNS Resolution (${sysDns} ms)"
-                    else -> "DNS Resolution Healthy (${sysDns} ms)"
+                    DiagnosticStatus.WARNING -> "Slow DNS Resolution ($sysDns ms)"
+                    else -> "DNS Resolution Healthy ($sysDns ms)"
                 },
                 status = dnsStatus,
-                technicalExplanation = "Measured system resolver latency against Cloudflare (1.1.1.1), Google (8.8.8.8), and Quad9 (9.9.9.9). Active Private DNS: ${t.privateDnsHost ?: "Automatic/Off"}.",
-                evidence = "System DNS: ${sysDns?.let { "${it} ms" } ?: "FAILED"} • Active Servers: ${t.activeDnsServers.take(2).joinToString(", ").ifBlank { "System default" }}" +
-                    (bestDns?.let { " • Fastest: ${it.providerName} (${it.latencyMs} ms)" } ?: ""),
-                possibleCause = if (dnsStatus == DiagnosticStatus.HEALTHY) "DNS lookups resolve rapidly." else "Congested ISP resolver or unreachable custom Private DNS hostname.",
-                recommendedFix = if (dnsStatus == DiagnosticStatus.HEALTHY) "No DNS change needed." else "Switch Android Private DNS to ${bestDns?.privateDnsHostname ?: "one.one.one.one"} or flush app DNS sockets.",
+                technicalExplanation = "Measured live system DNS resolution against Cloudflare (1.1.1.1), Google (8.8.8.8), and Quad9 (9.9.9.9). Active Private DNS: ${t.privateDnsHost ?: "Automatic/Off"}.",
+                evidence = "System DNS: ${sysDns?.let { "$it ms" } ?: "FAILED"} · Servers: ${t.activeDnsServers.take(2).joinToString(", ").ifBlank { "System default" }}" +
+                    (bestDns?.let { " · Fastest: ${it.providerName} (${it.latencyMs} ms)" } ?: ""),
+                possibleCause = if (dnsStatus == DiagnosticStatus.HEALTHY) "DNS queries resolve without delay." else "Slow ISP resolver or misconfigured Private DNS hostname.",
+                recommendedFix = if (dnsStatus == DiagnosticStatus.HEALTHY) "No DNS change needed." else "Configure Android Private DNS to ${bestDns?.privateDnsHostname ?: "one.one.one.one"} in Network Settings.",
                 repairActionId = if (dnsStatus != DiagnosticStatus.HEALTHY) "repair_dns_guided" else null,
                 repairButtonLabel = if (dnsStatus != DiagnosticStatus.HEALTHY) "Configure Private DNS" else null,
                 settingsTarget = if (dnsStatus != DiagnosticStatus.HEALTHY) SystemSettingsTarget.PRIVATE_DNS_OR_NETWORK else null,
@@ -419,7 +586,6 @@ class DeepSystemScanner(
             ),
         )
 
-        // 2. Latency, Jitter & Packet Loss
         val avgPing = net.coreLatencyStats.avgPingMs
         val jitter = net.coreLatencyStats.jitterMs
         val loss = net.coreLatencyStats.packetLossPercent
@@ -434,15 +600,15 @@ class DeepSystemScanner(
                 module = ScanModuleType.NETWORK,
                 category = RepairCategory.NETWORK,
                 title = when (latStatus) {
-                    DiagnosticStatus.CRITICAL -> "Severe Latency or Packet Loss ($loss% Loss)"
-                    DiagnosticStatus.WARNING -> "Unstable Network Latency (${avgPing ?: "--"} ms / ${jitter ?: "--"} ms jitter)"
-                    else -> "Network Stability Healthy (${avgPing} ms, ${loss}% loss)"
+                    DiagnosticStatus.CRITICAL -> "Severe Latency or Packet Loss ($loss% loss)"
+                    DiagnosticStatus.WARNING -> "Elevated Latency or Jitter (${avgPing ?: "--"} ms / ${jitter ?: "--"} ms jitter)"
+                    else -> "Connection Stability Nominal ($avgPing ms · $loss% loss)"
                 },
                 status = latStatus,
-                technicalExplanation = "Multi-sample TCP RTT benchmark on ${net.interfaceInfo.transportLabel} (VPN active: ${net.interfaceInfo.isVpnActive}).",
-                evidence = "Avg Ping: ${avgPing ?: "--"} ms • Jitter: ${jitter ?: "--"} ms • Packet Loss: $loss% • Dual-Stack Mismatch: ${net.routingInfo.hasDualStackMismatch}",
-                possibleCause = if (latStatus == DiagnosticStatus.HEALTHY) "Clean routing with low packet jitter." else "Weak Wi-Fi/5G signal, congested ISP hop, or active VPN routing overhead.",
-                recommendedFix = if (latStatus == DiagnosticStatus.HEALTHY) "No repair required." else "Rebind app network sockets and reset stale connection pools, or check Wi-Fi/5G/VPN settings.",
+                technicalExplanation = "Multi-sample TCP RTT benchmark over ${net.interfaceInfo.transportLabel} (VPN active: ${net.interfaceInfo.isVpnActive}).",
+                evidence = "Avg: ${avgPing ?: "--"} ms · Jitter: ${jitter ?: "--"} ms · Loss: $loss% · Dual-Stack Mismatch: ${net.routingInfo.hasDualStackMismatch}",
+                possibleCause = if (latStatus == DiagnosticStatus.HEALTHY) "Stable routing path and low variance." else "Weak Wi-Fi/cellular signal, congested upstream hop, or VPN tunnel overhead.",
+                recommendedFix = if (latStatus == DiagnosticStatus.HEALTHY) "No repair required." else "Rebind app sockets and clear stale connection pools, or verify Wi-Fi/mobile radio settings.",
                 repairActionId = if (latStatus != DiagnosticStatus.HEALTHY) "repair_rebind_sockets" else null,
                 repairButtonLabel = if (latStatus != DiagnosticStatus.HEALTHY) "Reset Sockets & Rebind" else null,
             ),
@@ -451,39 +617,16 @@ class DeepSystemScanner(
         return list
     }
 
-    private fun detectInstalledGames(): List<InstalledGameInfo> {
-        val pm = context.packageManager
-        val found = mutableListOf<InstalledGameInfo>()
-        for ((pkg, friendlyName) in knownGamePackages) {
-            try {
-                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
-                } else {
-                    @Suppress("DEPRECATION")
-                    pm.getPackageInfo(pkg, 0)
-                }
-                found.add(
-                    InstalledGameInfo(
-                        packageName = pkg,
-                        displayName = friendlyName,
-                        versionName = info.versionName ?: "Installed",
-                    ),
-                )
-            } catch (_: Exception) {
-                // Not installed on this device
-            }
-        }
-        return found
-    }
-
     private fun analyzeGamingReadiness(
         t: DeviceTelemetrySnapshot,
         net: NetworkScanSnapshot?,
         installedGames: List<InstalledGameInfo>,
+        selectedGame: InstalledGameInfo?,
     ): List<DiagnosticFinding> {
         val list = mutableListOf<DiagnosticFinding>()
         val freeRamMb = t.availRamBytes / (1024L * 1024L)
         val ping = net?.coreLatencyStats?.avgPingMs
+        val jitter = net?.coreLatencyStats?.jitterMs
         val loss = net?.coreLatencyStats?.packetLossPercent ?: 0
         val bgKbps = net?.backgroundTraffic?.competingBackgroundKbps ?: 0.0
 
@@ -492,16 +635,16 @@ class DeepSystemScanner(
             bottlenecks.add("thermal load (${t.thermalStatusLabel})")
         }
         if (t.totalRamBytes > 0L && freeRamMb < 1200L) {
-            bottlenecks.add("low free RAM (${freeRamMb} MB)")
+            bottlenecks.add("low available RAM ($freeRamMb MB)")
         }
-        if (loss >= 4 || (ping != null && ping > 110)) {
-            bottlenecks.add("network latency/loss (${ping ?: "--"} ms, $loss% loss)")
+        if (loss >= 4 || (ping != null && ping > 110) || (jitter != null && jitter > 25)) {
+            bottlenecks.add("network instability (${ping ?: "--"} ms, $loss% loss)")
         }
         if (bgKbps > 200.0) {
-            bottlenecks.add("competing background traffic (${bgKbps.toInt()} KB/s)")
+            bottlenecks.add("background throughput (${bgKbps.toInt()} KB/s)")
         }
         if (t.vpnActive) {
-            bottlenecks.add("active VPN tunnel (may add routing hops)")
+            bottlenecks.add("active VPN tunnel (may add latency)")
         }
 
         val status = when {
@@ -510,10 +653,12 @@ class DeepSystemScanner(
             else -> DiagnosticStatus.HEALTHY
         }
 
-        val gamesSummary = if (installedGames.isEmpty()) {
-            "0 tracked competitive games detected via targeted package query."
+        val scopeLabel = if (selectedGame != null) {
+            "Selected game: ${selectedGame.displayName} (v${selectedGame.versionName}, targetSdk ${selectedGame.targetSdk})."
+        } else if (installedGames.isEmpty()) {
+            "Device-level gaming check (0 games tagged CATEGORY_GAME detected on device)."
         } else {
-            "Detected ${installedGames.size} installed game(s): ${installedGames.joinToString(", ") { it.displayName }}."
+            "Device-level gaming check (${installedGames.size} installed game(s) available for user selection)."
         }
 
         list.add(
@@ -522,20 +667,42 @@ class DeepSystemScanner(
                 module = ScanModuleType.GAMING,
                 category = if (t.thermalStatusCode >= PowerManager.THERMAL_STATUS_MODERATE) RepairCategory.THERMAL else RepairCategory.NETWORK,
                 title = when (status) {
-                    DiagnosticStatus.CRITICAL -> "Multiple Gaming Performance Bottlenecks"
-                    DiagnosticStatus.WARNING -> "Gaming Advisory: ${bottlenecks.firstOrNull() ?: "Optimization Available"}"
-                    else -> "Gaming Environment Ready"
+                    DiagnosticStatus.CRITICAL -> "Gaming Bottlenecks Detected"
+                    DiagnosticStatus.WARNING -> "Gaming Advisory: ${bottlenecks.firstOrNull() ?: "Check Conditions"}"
+                    else -> if (selectedGame != null) "${selectedGame.displayName}: Environment Ready" else "Device Gaming Readiness Nominal"
                 },
                 status = status,
-                technicalExplanation = "$gamesSummary Evaluated thermal headroom, free RAM (${freeRamMb} MB), background network load (${bgKbps.toInt()} KB/s), and live RTT (${ping ?: "--"} ms).",
-                evidence = if (bottlenecks.isEmpty()) "No thermal, memory, or network bottlenecks found." else "Bottlenecks: ${bottlenecks.joinToString(" • ")}",
-                possibleCause = if (bottlenecks.isEmpty()) "Device resources and connectivity are optimal for online matches." else "Competing background data, thermal throttling, or VPN/high-jitter routing.",
-                recommendedFix = if (bottlenecks.isEmpty()) "Ready to launch games." else "Close background downloaders, disable VPN if ping is elevated, and ensure adequate cooling before launching matches.",
+                technicalExplanation = "$scopeLabel Audited thermal state, free RAM ($freeRamMb MB), competing background traffic (${bgKbps.toInt()} KB/s), and network RTT (${ping ?: "--"} ms). Nexus OS never modifies game memory, files, or anti-cheat systems.",
+                evidence = if (bottlenecks.isEmpty()) {
+                    "Thermal: ${t.thermalStatusLabel} · Free RAM: $freeRamMb MB · RTT: ${ping ?: "--"} ms · Loss: $loss%"
+                } else {
+                    "Bottlenecks: ${bottlenecks.joinToString(" · ")}"
+                },
+                possibleCause = if (bottlenecks.isEmpty()) "Thermal, memory, and network conditions are stable." else "Thermal throttling, competing background transfers, low free RAM, or VPN overhead.",
+                recommendedFix = if (bottlenecks.isEmpty()) "No adjustments required." else "Pause background downloads, review VPN routing (VPNs do not automatically lower ping), and allow device cooling.",
                 repairActionId = if (t.vpnActive) "open_vpn_settings" else if (bgKbps > 200.0) "open_data_usage" else null,
-                repairButtonLabel = if (t.vpnActive) "Review VPN Settings" else if (bgKbps > 200.0) "Inspect Data Usage" else null,
+                repairButtonLabel = if (t.vpnActive) "Open VPN Settings" else if (bgKbps > 200.0) "Inspect Data Usage" else null,
                 settingsTarget = if (t.vpnActive) SystemSettingsTarget.VPN_SETTINGS else if (bgKbps > 200.0) SystemSettingsTarget.DATA_USAGE else null,
             ),
         )
+
+        if (selectedGame != null && selectedGame.targetSdk > 0) {
+            val compatStatus = if (selectedGame.targetSdk < 28) DiagnosticStatus.WARNING else DiagnosticStatus.HEALTHY
+            list.add(
+                DiagnosticFinding(
+                    id = "gaming_selected_compat",
+                    module = ScanModuleType.GAMING,
+                    category = RepairCategory.APP_COMPATIBILITY,
+                    title = "${selectedGame.displayName} Compatibility Check",
+                    status = compatStatus,
+                    technicalExplanation = "Inspected package metadata for ${selectedGame.packageName} without modifying files or runtime memory. Target SDK ${selectedGame.targetSdk} on Android ${t.androidVersion} (API ${t.sdkInt}, ABIs: ${t.cpuAbis}).",
+                    evidence = "Package: ${selectedGame.packageName} · Version: ${selectedGame.versionName} · targetSdk: ${selectedGame.targetSdk}",
+                    possibleCause = if (compatStatus == DiagnosticStatus.WARNING) "Older target SDK may trigger legacy compatibility shims on newer Android versions." else "Target API level is aligned with modern Android runtime behavior.",
+                    recommendedFix = if (compatStatus == DiagnosticStatus.WARNING) "Check Play Store or publisher for a newer update." else "No compatibility issues detected.",
+                ),
+            )
+        }
+
         return list
     }
 
@@ -561,18 +728,18 @@ class DeepSystemScanner(
                 module = ScanModuleType.STORAGE,
                 category = RepairCategory.STORAGE,
                 title = when (storageStatus) {
-                    DiagnosticStatus.CRITICAL -> "Critical Internal Storage Pressure ($freePct% Free)"
+                    DiagnosticStatus.CRITICAL -> "Critical Storage Pressure ($freePct% Free)"
                     DiagnosticStatus.WARNING -> "Low Storage Headroom ($freePct% Free)"
-                    DiagnosticStatus.HEALTHY -> "Internal Storage Healthy ($freePct% Free)"
+                    DiagnosticStatus.HEALTHY -> "Internal Storage Nominal ($freePct% Free)"
                     DiagnosticStatus.UNABLE_TO_INSPECT -> "Storage Stats Unavailable"
                 },
                 status = storageStatus,
-                technicalExplanation = "StatFs measured ${String.format(Locale.US, "%.2f", freeGb)} GB free out of ${String.format(Locale.US, "%.2f", totalGb)} GB internal storage. Flash storage slows down significantly below 10–15% free space.",
+                technicalExplanation = "StatFs measured ${String.format(Locale.US, "%.2f", freeGb)} GB free out of ${String.format(Locale.US, "%.2f", totalGb)} GB total internal storage.",
                 evidence = "Free: ${String.format(Locale.US, "%.2f", freeGb)} GB / Total: ${String.format(Locale.US, "%.2f", totalGb)} GB ($freePct% free)",
-                possibleCause = if (storageStatus == DiagnosticStatus.HEALTHY) "Sufficient free flash storage blocks for OS and app caches." else "Large media downloads, game OBB assets, or accumulated third-party app caches.",
-                recommendedFix = if (storageStatus == DiagnosticStatus.HEALTHY) "No cleanup urgent." else "Open Android Storage Manager to safely remove unused files and clear large app caches.",
+                possibleCause = if (storageStatus == DiagnosticStatus.HEALTHY) "Adequate free flash blocks for normal I/O." else "Large media archives, game packages, or cached app data.",
+                recommendedFix = if (storageStatus == DiagnosticStatus.HEALTHY) "No cleanup required." else "Open Android Storage Manager to review large files and caches safely.",
                 repairActionId = if (storageStatus != DiagnosticStatus.HEALTHY && storageStatus != DiagnosticStatus.UNABLE_TO_INSPECT) "open_storage_settings" else null,
-                repairButtonLabel = if (storageStatus != DiagnosticStatus.HEALTHY && storageStatus != DiagnosticStatus.UNABLE_TO_INSPECT) "Open Storage Manager" else null,
+                repairButtonLabel = if (storageStatus != DiagnosticStatus.HEALTHY && storageStatus != DiagnosticStatus.UNABLE_TO_INSPECT) "Open Storage Settings" else null,
                 settingsTarget = if (storageStatus != DiagnosticStatus.HEALTHY && storageStatus != DiagnosticStatus.UNABLE_TO_INSPECT) SystemSettingsTarget.STORAGE_SETTINGS else null,
             ),
         )
@@ -583,12 +750,12 @@ class DeepSystemScanner(
                 id = "storage_app_cache",
                 module = ScanModuleType.STORAGE,
                 category = RepairCategory.STORAGE,
-                title = "Accessible App Cache (${cacheKb} KB)",
+                title = "App Diagnostic Cache ($cacheKb KB)",
                 status = if (appCacheBytes > 25L * 1024L * 1024L) DiagnosticStatus.WARNING else DiagnosticStatus.HEALTHY,
-                technicalExplanation = "Inspected this app's internal and external cache directories. Third-party app private caches in /data/data are sandboxed by Android and cannot be wiped without system storage manager or elevated privileges.",
-                evidence = "Accessible diagnostic cache: $cacheKb KB • External third-party /data caches: Sandboxed",
-                possibleCause = "Normal temporary HTTP and diagnostic cache files.",
-                recommendedFix = if (cacheKb > 0L) "You can safely clear Nexus OS temporary cache here, or open Android Storage Settings for device-wide cache cleanup." else "Cache directory is already clean.",
+                technicalExplanation = "Measured accessible cache inside Nexus OS sandbox. Other apps' private /data caches are protected by Android scoped storage.",
+                evidence = "Nexus OS cache: $cacheKb KB · Third-party caches: Sandboxed by Android",
+                possibleCause = "Temporary HTTP responses and diagnostic buffers.",
+                recommendedFix = if (cacheKb > 0L) "Clear Nexus OS temporary cache safely, or open Android Storage Settings for system-wide cleanup." else "Cache is already minimal.",
                 repairActionId = if (cacheKb > 0L) "clear_app_cache" else "open_storage_settings",
                 repairButtonLabel = if (cacheKb > 0L) "Clear App Cache" else "Open Storage Settings",
                 settingsTarget = if (cacheKb <= 0L) SystemSettingsTarget.STORAGE_SETTINGS else null,
@@ -600,13 +767,12 @@ class DeepSystemScanner(
                 id = "storage_third_party_sandbox",
                 module = ScanModuleType.STORAGE,
                 category = RepairCategory.STORAGE,
-                title = "Third-Party Large Files & App Caches",
+                title = "Scoped Storage Boundary",
                 status = DiagnosticStatus.UNABLE_TO_INSPECT,
-                technicalExplanation = "Android scoped storage protects other apps' private directories and personal user files. Nexus OS follows strict least-privilege privacy and never requests broad storage permissions.",
-                evidence = "Scoped Storage Enforced (API ${Build.VERSION.SDK_INT}) • Personal files untouched",
-                possibleCause = "Standard Android privacy architecture.",
-                recommendedFix = "Use Android's built-in Storage Settings to inspect and clean large media or third-party app caches safely.",
-                requiresAdvancedPermission = false,
+                technicalExplanation = "Android API ${Build.VERSION.SDK_INT} isolates other apps' private directories and personal files. Nexus OS follows least-privilege privacy and never requests broad storage permissions.",
+                evidence = "Scoped Storage Active (API ${Build.VERSION.SDK_INT})",
+                possibleCause = "Standard Android security sandboxing.",
+                recommendedFix = "Use Android's native Storage Settings to review large files or clear third-party caches.",
                 repairActionId = "open_storage_settings",
                 repairButtonLabel = "Open System Storage",
                 settingsTarget = SystemSettingsTarget.STORAGE_SETTINGS,
@@ -639,18 +805,24 @@ class DeepSystemScanner(
         }
     }
 
-    private fun calculateEvidenceHealthScore(findings: List<DiagnosticFinding>): Int {
-        val inspected = findings.filter { it.status != DiagnosticStatus.UNABLE_TO_INSPECT }
-        if (inspected.isEmpty()) return 50
-        var score = 100
-        inspected.forEach { finding ->
-            when (finding.status) {
-                DiagnosticStatus.CRITICAL -> score -= 22
-                DiagnosticStatus.WARNING -> score -= 10
-                DiagnosticStatus.HEALTHY -> Unit
-                DiagnosticStatus.UNABLE_TO_INSPECT -> Unit
+    companion object {
+        /**
+         * Deterministic, evidence-only health score derived strictly from inspected findings.
+         * Never generates random percentages or penalizes UNABLE_TO_INSPECT sandboxed items.
+         */
+        fun calculateEvidenceHealthScore(findings: List<DiagnosticFinding>): Int {
+            val inspected = findings.filter { it.status != DiagnosticStatus.UNABLE_TO_INSPECT }
+            if (inspected.isEmpty()) return 50
+            var score = 100
+            inspected.forEach { finding ->
+                when (finding.status) {
+                    DiagnosticStatus.CRITICAL -> score -= 22
+                    DiagnosticStatus.WARNING -> score -= 10
+                    DiagnosticStatus.HEALTHY -> Unit
+                    DiagnosticStatus.UNABLE_TO_INSPECT -> Unit
+                }
             }
+            return score.coerceIn(10, 100)
         }
-        return score.coerceIn(10, 100)
     }
 }

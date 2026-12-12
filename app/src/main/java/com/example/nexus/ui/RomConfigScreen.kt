@@ -1,9 +1,7 @@
 package com.example.nexus.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,26 +15,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,25 +44,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
+import com.example.nexus.model.RomBackupSnapshot
+import com.example.nexus.model.RomConfigFileInfo
+import com.example.nexus.model.RomPropertyEntry
 import com.example.nexus.viewmodel.NexusUiState
-import com.example.ui.components.DiagnosticStatusBadge
-import com.example.ui.components.NexusCard
-import com.example.ui.components.diagnosticStatusColor
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.DeepGraphite
-import com.example.ui.theme.DeepNavy
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.HighAmber
-import com.example.ui.theme.IceWhite
-import com.example.ui.theme.MutedSteel
-import com.example.ui.theme.NeonEmerald
-import com.example.ui.theme.NexusPurple
-import com.example.ui.theme.NexusPurpleSoft
-import com.example.ui.theme.TacticalOutline
+import com.example.ui.components.MinimalCard
+import com.example.ui.components.MonospaceBadge
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.components.TelemetryRow
+import com.example.ui.theme.LocalNexusColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,342 +65,416 @@ fun RomConfigScreen(
     uiState: NexusUiState,
     onRefreshConfig: () -> Unit,
     onCreateBackup: () -> Unit,
+    onVerifyBackup: (RomBackupSnapshot) -> Unit,
     onDeleteBackup: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Properties", "Config Files", "Backups (${uiState.romBackups.size})")
-    var expandedFilePath by remember { mutableStateOf<String?>(null) }
-    var expandedBackupId by remember { mutableStateOf<String?>(null) }
-    val dateFormat = remember { SimpleDateFormat("MMM dd, HH:mm:ss", Locale.getDefault()) }
+    val tabs = listOf("Properties", "Files & Syntax", "Backups")
+    val t = uiState.telemetry
+    val semantic = LocalNexusColors.current
 
-    Box(
-        modifier = Modifier
+    LazyColumn(
+        modifier = modifier
             .fillMaxSize()
-            .background(AmoledBlack),
-        contentAlignment = Alignment.TopCenter,
+            .widthIn(max = 720.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "crDroid & ROM Config",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Read-only build inspector, syntax audit, safe reference comparison, and local JSON backups.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = onRefreshConfig,
+                    enabled = !uiState.isLoadingRomConfig,
+                    modifier = Modifier.testTag("refresh_rom_config_button"),
+                ) {
+                    if (uiState.isLoadingRomConfig) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 1.8.dp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh ROM configuration",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Detected ROM Profile Summary
+        item {
+            MinimalCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "CUSTOM ROM CONFIG",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = IceWhite,
-                        )
-                        Text(
-                            text = "${uiState.telemetry.customRomName} • Read-Only Inspection & Backup",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NexusPurpleSoft,
-                        )
-                    }
-                    IconButton(
-                        onClick = onRefreshConfig,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("refresh_rom_config_button"),
+                    Text(
+                        text = t.customRomName,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    MonospaceBadge(
+                        text = if (t.isCustomRom) "CUSTOM ROM" else "STOCK / AOSP",
+                        accentColor = if (t.isCustomRom) semantic.healthy else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                TelemetryRow(label = "Build ID", value = t.customRomBuild.ifBlank { "Unavailable" })
+                TelemetryRow(label = "Variant / Tags", value = "${t.buildType} · ${t.buildTags}")
+                TelemetryRow(
+                    label = "Verified Boot",
+                    value = t.verifiedBootState ?: "Not exposed",
+                    showDivider = false,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Custom ROM differences from stock AOSP defaults are never marked broken without concrete evidence. Protected system partitions are never edited without explicit authorization.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                        modifier = Modifier.testTag("rom_tab_$index"),
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh ROM configuration", tint = IceWhite)
+                        Text(label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
+        }
 
-            // Non-destructive inspection notice
-            item {
-                NexusCard(borderColor = NexusPurple.copy(alpha = 0.45f)) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = if (uiState.rootStatus?.isAuthorized == true) NeonEmerald else HighAmber,
-                            modifier = Modifier.size(18.dp),
-                        )
+        when (selectedTab) {
+            0 -> {
+                item {
+                    SectionHeader(
+                        title = "Inspected Build Properties",
+                        trailing = "${uiState.romProperties.size} KEYS",
+                    )
+                }
+                items(uiState.romProperties, key = { it.key }) { prop ->
+                    RomPropertyMinimalCard(prop)
+                }
+            }
+
+            1 -> {
+                item {
+                    SectionHeader(
+                        title = "System Configuration Files",
+                        trailing = "${uiState.romConfigFiles.count { it.accessible }}/${uiState.romConfigFiles.size} READABLE",
+                    )
+                }
+                items(uiState.romConfigFiles, key = { it.path }) { fileInfo ->
+                    RomConfigFileMinimalCard(fileInfo)
+                }
+            }
+
+            2 -> {
+                item {
+                    MinimalCard {
                         Text(
-                            text = "Custom ROM settings that differ from stock AOSP defaults (such as crDroid, LineageOS, or PixelOS tweaks) are NOT assumed broken. Editing system properties directly is disabled unless Level 3 Root/Shizuku write privileges are verified.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MutedSteel,
+                            text = "Local Configuration Backups",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
-                    }
-                }
-            }
-
-            // Segmented Tabs
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    tabs.forEachIndexed { index, label ->
-                        SegmentedButton(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = ElectricBlue.copy(alpha = 0.28f),
-                                activeContentColor = ElectricBlueBright,
-                                inactiveContainerColor = DeepNavy,
-                                inactiveContentColor = MutedSteel,
-                                activeBorderColor = ElectricBlueBright,
-                                inactiveBorderColor = TacticalOutline,
-                            ),
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-
-            when (selectedTab) {
-                0 -> {
-                    item {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Save a verified JSON snapshot of all inspected properties to app-private storage before making any system or ADB modifications, then compare live state against any snapshot.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = onCreateBackup,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ElectricBlue,
-                                contentColor = IceWhite,
-                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(48.dp)
                                 .testTag("create_rom_backup_button"),
+                            shape = MaterialTheme.shapes.small,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
                         ) {
-                            Icon(Icons.Filled.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Backup,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_create_backup), style = MaterialTheme.typography.labelLarge)
+                            Text("Create Local JSON Backup", style = MaterialTheme.typography.labelLarge)
                         }
                     }
+                }
 
-                    items(uiState.romProperties, key = { it.key }) { prop ->
-                        val c = diagnosticStatusColor(prop.status)
-                        NexusCard(borderColor = c.copy(alpha = 0.4f)) {
+                if (uiState.romBackups.isEmpty()) {
+                    item {
+                        MinimalCard {
+                            Text(
+                                text = "No backups stored yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.romBackups, key = { it.id }) { backup ->
+                        val fmt = remember { SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.US) }
+                        val isVerified = uiState.verifiedBackupId == backup.id
+                        MinimalCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Filled.Tune, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(16.dp))
-                                    Text(prop.key, style = MaterialTheme.typography.labelMedium, color = ElectricBlueBright)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = backup.romLabel,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "${fmt.format(Date(backup.createdAtMs))} · ${backup.propertyCount} properties",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                DiagnosticStatusBadge(status = prop.status)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = DeepGraphite.copy(alpha = 0.72f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("CURRENT: ${prop.currentValue}", style = MaterialTheme.typography.labelMedium, color = IceWhite)
-                                    Text("SAFE REFERENCE: ${prop.safeReferenceDefault}", style = MaterialTheme.typography.labelSmall, color = MutedSteel)
+                                IconButton(
+                                    onClick = { onDeleteBackup(backup.id) },
+                                    modifier = Modifier.testTag("delete_backup_${backup.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete backup",
+                                        tint = semantic.critical,
+                                    )
                                 }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(prop.explanation, style = MaterialTheme.typography.bodySmall, color = IceWhite.copy(alpha = 0.88f))
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(prop.note, style = MaterialTheme.typography.bodySmall, color = c)
-                        }
-                    }
-                }
-
-                1 -> {
-                    items(uiState.romConfigFiles, key = { it.path }) { fileInfo ->
-                        val isExpanded = expandedFilePath == fileInfo.path
-                        NexusCard(
-                            borderColor = if (fileInfo.accessible) ElectricBlue.copy(alpha = 0.45f) else TacticalOutline,
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Text(
+                                text = backup.filePath,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { onVerifyBackup(backup) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("verify_backup_${backup.id}"),
+                                shape = MaterialTheme.shapes.small,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Description,
-                                        contentDescription = null,
-                                        tint = if (fileInfo.accessible) NeonEmerald else MutedSteel,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Column {
-                                        Text(fileInfo.label, style = MaterialTheme.typography.titleMedium, color = IceWhite)
-                                        Text(fileInfo.path, style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (fileInfo.accessible) NeonEmerald.copy(alpha = 0.14f) else HighAmber.copy(alpha = 0.14f),
-                                ) {
-                                    Text(
-                                        text = when {
-                                            fileInfo.writable -> "READ/WRITE"
-                                            fileInfo.accessible -> "READ-ONLY"
-                                            else -> "PROTECTED"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (fileInfo.accessible) NeonEmerald else HighAmber,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.CompareArrows,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Verify vs Live Device State", style = MaterialTheme.typography.labelLarge)
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-                            if (!fileInfo.accessible) {
+                            if (isVerified && uiState.backupDiffItems.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(color = semantic.hairline)
+                                Spacer(modifier = Modifier.height(10.dp))
+                                val driftCount = uiState.backupDiffItems.count { it.changed }
                                 Text(
-                                    text = fileInfo.accessError ?: "Restricted by Android SELinux sandbox.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MutedSteel,
+                                    text = if (driftCount == 0) {
+                                        "VERIFIED MATCH · All ${uiState.backupDiffItems.size} properties match live state."
+                                    } else {
+                                        "$driftCount PROPERTY DIFFERENCE(S) DETECTED"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (driftCount == 0) semantic.healthy else semantic.warning,
                                 )
-                            } else {
-                                Text(
-                                    text = "${fileInfo.lineCount} lines • ${fileInfo.sizeBytes} bytes (actual device file)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MutedSteel,
-                                )
-                                TextButton(
-                                    onClick = { expandedFilePath = if (isExpanded) null else fileInfo.path },
-                                    modifier = Modifier.testTag("toggle_file_${fileInfo.path.hashCode()}"),
-                                ) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                uiState.backupDiffItems.filter { it.changed }.forEach { diff ->
                                     Text(
-                                        text = if (isExpanded) "HIDE FILE CONTENTS" else "VIEW ACTUAL CONTENTS",
+                                        text = "${diff.key}: saved='${diff.backupValue}' → live='${diff.liveValue}'",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ElectricBlueBright,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                }
-                                if (isExpanded) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = DeepNavy,
-                                        border = BorderStroke(1.dp, TacticalOutline),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = fileInfo.contentPreview.ifBlank { "(empty file)" },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = IceWhite.copy(alpha = 0.9f),
-                                            modifier = Modifier.padding(10.dp),
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
 
-                2 -> {
-                    item {
-                        Button(
-                            onClick = onCreateBackup,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = IceWhite),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Filled.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("SNAPSHOT CURRENT ROM PROPERTIES", style = MaterialTheme.typography.labelLarge)
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun RomPropertyMinimalCard(prop: RomPropertyEntry) {
+    val semantic = LocalNexusColors.current
+    MinimalCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = prop.key,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            StatusPill(status = prop.status)
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        TelemetryRow(label = "Current Value", value = prop.currentValue)
+        TelemetryRow(
+            label = "Safe Reference",
+            value = prop.safeReferenceDefault,
+            showDivider = false,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = prop.explanation,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = prop.note,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (prop.differsFromAospDefault) semantic.warning else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun RomConfigFileMinimalCard(info: RomConfigFileInfo) {
+    var expanded by remember { mutableStateOf(false) }
+    val semantic = LocalNexusColors.current
+
+    MinimalCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = info.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = info.path,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            MonospaceBadge(
+                text = when {
+                    !info.accessible -> "PROTECTED"
+                    info.writable -> "READ/WRITE"
+                    else -> "READ-ONLY"
+                },
+                accentColor = if (info.accessible) semantic.healthy else semantic.neutral,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        if (!info.accessible) {
+            Text(
+                text = info.accessError ?: "Unable to read file under Android sandbox.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${info.lineCount} lines · ${info.sizeBytes} bytes · ${info.syntaxIssues.size} syntax issue(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (info.syntaxIssues.isNotEmpty()) semantic.warning else semantic.healthy,
+                )
+                IconButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.testTag("expand_file_${info.path.replace("/", "_")}"),
+                ) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (expanded) "Hide file contents" else "Show file contents",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            if (info.syntaxIssues.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = semantic.warningContainer,
+                    border = BorderStroke(1.dp, semantic.warning.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        info.syntaxIssues.take(5).forEach { issue ->
+                            Text(
+                                text = "Line ${issue.lineNumber} [${issue.issueType}]: ${issue.detail}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semantic.warning,
+                            )
                         }
                     }
+                }
+            }
 
-                    if (uiState.romBackups.isEmpty()) {
-                        item {
-                            NexusCard {
-                                Text("No Local ROM Backups Yet", style = MaterialTheme.typography.titleMedium, color = IceWhite)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Create a local JSON snapshot of your current live ROM properties so you can compare diffs after OTA updates or kernel/ROM changes.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MutedSteel,
-                                )
-                            }
-                        }
-                    } else {
-                        items(uiState.romBackups, key = { it.id }) { bak ->
-                            val expanded = expandedBackupId == bak.id
-                            val currentMap = uiState.romProperties.associate { it.key to it.currentValue }
-                            val changedKeys = bak.propertiesMap.filter { (k, oldVal) ->
-                                currentMap[k] != null && currentMap[k] != oldVal
-                            }
-
-                            NexusCard(borderColor = ElectricBlue.copy(alpha = 0.4f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(bak.romLabel, style = MaterialTheme.typography.titleMedium, color = IceWhite)
-                                        Text(
-                                            text = "${dateFormat.format(Date(bak.createdAtMs))} • ${bak.propertyCount} properties",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ElectricBlueBright,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onDeleteBackup(bak.id) },
-                                        modifier = Modifier.minimumInteractiveComponentSize(),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Delete,
-                                            contentDescription = stringResource(R.string.cd_delete_report),
-                                            tint = MutedSteel,
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = if (changedKeys.isEmpty()) {
-                                        "Live device properties match this backup snapshot."
-                                    } else {
-                                        "${changedKeys.size} property difference(s) detected vs current live state."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (changedKeys.isEmpty()) NeonEmerald else HighAmber,
-                                )
-                                TextButton(onClick = { expandedBackupId = if (expanded) null else bak.id }) {
-                                    Text(
-                                        text = if (expanded) "HIDE SNAPSHOT" else "INSPECT BACKUP & RESTORE NOTES",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NexusPurpleSoft,
-                                    )
-                                }
-                                if (expanded) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = DeepNavy,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            bak.propertiesMap.forEach { (k, v) ->
-                                                Text("$k = $v", style = MaterialTheme.typography.labelSmall, color = IceWhite)
-                                            }
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = "File: ${bak.filePath.substringAfterLast("/")}\nRestoring read-only system properties requires verified Level 3 Root/Shizuku privileges.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MutedSteel,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            if (expanded) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, semantic.hairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = info.contentPreview.ifBlank { "(empty file)" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp),
+                    )
                 }
             }
         }

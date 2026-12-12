@@ -12,11 +12,11 @@ enum class DiagnosticStatus(val label: String, val sortOrder: Int) {
 }
 
 enum class ScanModuleType(val label: String, val shortLabel: String) {
-    ANDROID_SYSTEM("Android System Scan", "System"),
-    CUSTOM_ROM("Custom ROM Scan", "ROM"),
-    NETWORK("Network Scan", "Network"),
-    GAMING("Gaming Scan", "Gaming"),
-    STORAGE("Storage Scan", "Storage"),
+    ANDROID_SYSTEM("System", "System"),
+    NETWORK("Network", "Network"),
+    CUSTOM_ROM("Custom ROM", "ROM"),
+    GAMING("Gaming", "Gaming"),
+    STORAGE("Storage", "Storage"),
 }
 
 enum class RepairCategory(val label: String) {
@@ -32,8 +32,8 @@ enum class RepairCategory(val label: String) {
 
 enum class AccessLevel(val levelNumber: Int, val title: String) {
     NORMAL(1, "Normal Access"),
-    WIRELESS_ADB(2, "Wireless ADB / USB Debugging"),
-    SHIZUKU_ROOT(3, "Shizuku / Root Access"),
+    WIRELESS_ADB(2, "ADB Access"),
+    SHIZUKU_ROOT(3, "Shizuku / Root"),
 }
 
 data class DeviceTelemetrySnapshot(
@@ -96,6 +96,8 @@ data class InstalledGameInfo(
     val packageName: String,
     val displayName: String,
     val versionName: String,
+    val targetSdk: Int = 0,
+    val isCategoryGame: Boolean = true,
 )
 
 data class DiagnosticFinding(
@@ -132,12 +134,20 @@ data class DeepScanResult(
     override val healthScore: Int,
     val installedGames: List<InstalledGameInfo>,
     val reclaimableAppCacheBytes: Long,
+    val inspectedGamePackage: String? = null,
 ) : DiagnosticResultContract {
     val criticalCount: Int get() = findings.count { it.status == DiagnosticStatus.CRITICAL }
     val warningCount: Int get() = findings.count { it.status == DiagnosticStatus.WARNING }
     val healthyCount: Int get() = findings.count { it.status == DiagnosticStatus.HEALTHY }
     val unableToInspectCount: Int get() = findings.count { it.status == DiagnosticStatus.UNABLE_TO_INSPECT }
 }
+
+data class ConfigSyntaxIssue(
+    val lineNumber: Int,
+    val issueType: String,
+    val detail: String,
+    val rawLine: String,
+)
 
 data class RomConfigFileInfo(
     val path: String,
@@ -148,6 +158,7 @@ data class RomConfigFileInfo(
     val lineCount: Int,
     val contentPreview: String,
     val accessError: String? = null,
+    val syntaxIssues: List<ConfigSyntaxIssue> = emptyList(),
 )
 
 data class RomPropertyEntry(
@@ -167,6 +178,13 @@ data class RomBackupSnapshot(
     val propertyCount: Int,
     val filePath: String,
     val propertiesMap: Map<String, String>,
+)
+
+data class RomBackupDiffItem(
+    val key: String,
+    val backupValue: String,
+    val liveValue: String,
+    val changed: Boolean,
 )
 
 data class AdbCommandExecutionResult(
@@ -233,14 +251,14 @@ data class UpdateCenterState(
 fun defaultChangelog(): List<ChangelogEntry> = listOf(
     ChangelogEntry(
         version = "1.0.0",
-        date = "Initial Release",
+        date = "Current Build",
         notes = listOf(
-            "Universal Android System Telemetry Dashboard (Hardware, ROM, Kernel, Thermal, RAM, Storage, Battery).",
-            "5-Module Deep System Scanner (Android System, Custom ROM, Network, Gaming, Storage).",
-            "7-Step Safe Repair Engine with pre-change reading, local JSON backup, confirmation, verification, and rollback.",
-            "Custom ROM Configuration Inspector for crDroid, LineageOS, PixelOS, and AOSP builds.",
-            "Advanced Access Center (Level 1 Normal, Level 2 Wireless ADB Bridge Contract, Level 3 Shizuku/Root Detection).",
-            "Optional consent-gated Firebase Cloud Backup with Google Sign-In.",
+            "Minimalist Pure Black & Soft Off-White system utility interface.",
+            "Independent module scanning across System, Network, Custom ROM, Gaming, and Storage.",
+            "crDroid & Custom ROM Configuration Inspector with syntax validation, safe-reference comparison, and local JSON backup diffing.",
+            "User-selected installed Game Diagnostics (no pre-loaded games; never modifies game memory or files).",
+            "Network Lab with real DNS, TCP RTT latency, packet loss, Wi-Fi, mobile radio, stability, and honest VPN diagnostics.",
+            "7-step safe repair workflow (Scan → Detect → Explain → Backup → Confirm → Repair → Verify) with rollback.",
         ),
     ),
 )

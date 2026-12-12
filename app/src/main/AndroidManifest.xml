@@ -15,22 +15,13 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- Targeted Play-Policy-compliant package visibility for installed games and Shizuku -->
+    <!-- Play-Policy-compliant package visibility for Shizuku and user-installed launcher apps/games -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
-        <package android:name="com.pubg.imobile" />
-        <package android:name="com.tencent.ig" />
-        <package android:name="com.mojang.minecraftpe" />
-        <package android:name="com.activision.callofduty.shooter" />
-        <package android:name="com.dts.freefireth" />
-        <package android:name="com.dts.freefiremax" />
-        <package android:name="com.miHoYo.GenshinImpact" />
-        <package android:name="com.mobile.legends" />
-        <package android:name="com.roblox.client" />
-        <package android:name="com.supercell.clashroyale" />
-        <package android:name="com.supercell.brawlstars" />
-        <package android:name="com.gameloft.android.ANMP.GloftA9HM" />
-        <package android:name="com.riotgames.league.wildrift" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application

@@ -1,10 +1,12 @@
 package com.example.nexus.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,26 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,667 +39,759 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.CloudHistoryUiState
 import com.example.model.SystemSettingsTarget
+import com.example.network.SystemSettingsNavigator
 import com.example.nexus.model.UpdateStatus
 import com.example.nexus.viewmodel.NexusUiState
-import com.example.ui.components.LiveLatencySparklineChart
-import com.example.ui.components.NexusCard
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.CriticalCrimson
-import com.example.ui.theme.DeepGraphite
-import com.example.ui.theme.DeepNavy
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.HighAmber
-import com.example.ui.theme.IceWhite
-import com.example.ui.theme.MutedSteel
-import com.example.ui.theme.NeonEmerald
-import com.example.ui.theme.NexusPurple
-import com.example.ui.theme.NexusPurpleSoft
-import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.TacticalOutline
+import com.example.ui.components.MinimalCard
+import com.example.ui.components.MonospaceBadge
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.TelemetryRow
+import com.example.ui.theme.LocalNexusColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolsHubScreen(
     uiState: NexusUiState,
     allowedAdbCommands: List<String>,
-    signedInUserLabel: String?,
-    onRequestPhoneStatePermission: () -> Unit,
-    onOpenSystemSettings: (SystemSettingsTarget) -> Unit,
-    onCopyText: (String, String) -> Unit,
+    signedInUserName: String?,
+    isFirebaseAvailable: Boolean,
+    onRunNetworkLab: () -> Unit,
     onUpdateAdbUrl: (String) -> Unit,
     onTestAdbBridge: () -> Unit,
     onRunAdbCommand: (String) -> Unit,
     onRefreshPrivileges: () -> Unit,
-    onConfirmVerifyRoot: () -> Unit,
-    onRunDnsBenchmark: () -> Unit,
-    onUpdateFeedUrlChange: (String) -> Unit,
-    onCheckForUpdates: () -> Unit,
-    onOpenUrlExternal: (String) -> Unit,
+    onVerifyRoot: () -> Unit,
+    onUpdateCustomFeedUrl: (String) -> Unit,
+    onCheckUpdates: () -> Unit,
     onGoogleSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
+    onSaveScanToCloud: () -> Unit,
     onDeleteCloudReport: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var selectedSubTab by remember { mutableIntStateOf(0) }
-    val subTabs = listOf("Access Center", "Network & VPN", "Updates & Cloud")
-    var showRootConfirmDialog by remember { mutableStateOf(false) }
-    var pendingAdbCommand by remember { mutableStateOf<String?>(null) }
-    val dateFormat = remember { SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Network Lab", "Access", "Updates")
+    val context = LocalContext.current
+    val semantic = LocalNexusColors.current
 
-    Box(
-        modifier = Modifier
+    LazyColumn(
+        modifier = modifier
             .fillMaxSize()
-            .background(AmoledBlack),
-        contentAlignment = Alignment.TopCenter,
+            .widthIn(max = 720.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Column {
-                    Text(
-                        text = "ENGINEERING TOOLS",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = IceWhite,
-                    )
-                    Text(
-                        text = "Advanced Access Levels, VPN/DNS Diagnostics, Update Center & Privacy",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MutedSteel,
-                    )
+        item {
+            Column {
+                Text(
+                    text = "Lab & Tools",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Network diagnostics, authorized Android access layers, updates, and optional cloud backup.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { idx, title ->
+                    SegmentedButton(
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
+                        modifier = Modifier.testTag("tools_tab_$idx"),
+                    ) {
+                        Text(title, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
+        }
 
-            item {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    subTabs.forEachIndexed { idx, label ->
-                        SegmentedButton(
-                            selected = selectedSubTab == idx,
-                            onClick = { selectedSubTab = idx },
-                            shape = SegmentedButtonDefaults.itemShape(idx, subTabs.size),
-                            colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = ElectricBlue.copy(alpha = 0.28f),
-                                activeContentColor = ElectricBlueBright,
-                                inactiveContainerColor = DeepNavy,
-                                inactiveContentColor = MutedSteel,
-                                activeBorderColor = ElectricBlueBright,
-                                inactiveBorderColor = TacticalOutline,
+        when (selectedTab) {
+            // 1. NETWORK LAB (DNS, Latency, Packet Loss, Wi-Fi, Mobile, Stability, Honest VPN)
+            0 -> {
+                item {
+                    val net = uiState.networkLabSnapshot
+                    val t = uiState.telemetry
+                    MinimalCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Network Diagnostics",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            MonospaceBadge(
+                                text = if (t.networkConnected) t.networkTransportLabel.uppercase() else "OFFLINE",
+                                accentColor = if (t.networkConnected) semantic.healthy else semantic.critical,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = onRunNetworkLab,
+                            enabled = !uiState.isRunningNetworkLab,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("run_network_lab_button"),
+                            shape = MaterialTheme.shapes.small,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
                         ) {
-                            Text(label, style = MaterialTheme.typography.labelSmall)
+                            if (uiState.isRunningNetworkLab) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Running Probes...", style = MaterialTheme.typography.labelLarge)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Dns,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Run Full Network Lab Test", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+
+                        if (net != null) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            HorizontalDivider(color = semantic.hairline)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            TelemetryRow(
+                                label = "Average Latency",
+                                value = net.coreLatencyStats.avgPingMs?.let { "$it ms (min ${net.coreLatencyStats.minPingMs ?: "--"} / max ${net.coreLatencyStats.maxPingMs ?: "--"})" } ?: "Unreachable",
+                            )
+                            TelemetryRow(
+                                label = "Jitter",
+                                value = net.coreLatencyStats.jitterMs?.let { "$it ms" } ?: "N/A",
+                            )
+                            TelemetryRow(
+                                label = "Packet Loss",
+                                value = "${net.coreLatencyStats.packetLossPercent}% (${net.coreLatencyStats.probesSucceeded}/${net.coreLatencyStats.probesSent} ok)",
+                                valueColor = when {
+                                    net.coreLatencyStats.packetLossPercent >= 15 -> semantic.critical
+                                    net.coreLatencyStats.packetLossPercent >= 4 -> semantic.warning
+                                    else -> semantic.healthy
+                                },
+                            )
+                            TelemetryRow(
+                                label = "Connection Stability",
+                                value = if (net.interruptionsDuringScan == 0 && net.coreLatencyStats.packetLossPercent < 4) {
+                                    "Stable (0 flaps)"
+                                } else {
+                                    "Unstable (${net.interruptionsDuringScan} flap(s))"
+                                },
+                                showDivider = false,
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Live TCP RTT: ${t.livePingMs?.let { "$it ms" } ?: "Probing..."} · Run the Network Lab test for full DNS, jitter, packet loss, Wi-Fi, and mobile diagnostics.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // Wi-Fi & Mobile Transport Details
+                item {
+                    val net = uiState.networkLabSnapshot
+                    val t = uiState.telemetry
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "Wi-Fi & Mobile Diagnostics")
+                        MinimalCard {
+                            TelemetryRow(
+                                label = "Active Transport",
+                                value = net?.interfaceInfo?.transportLabel ?: t.networkTransportLabel,
+                            )
+                            TelemetryRow(
+                                label = "Interface / MTU",
+                                value = if (net != null) {
+                                    "${net.interfaceInfo.interfaceName ?: "Default"} · MTU ${if (net.interfaceInfo.mtu > 0) net.interfaceInfo.mtu else "Auto"}"
+                                } else {
+                                    "Run Network Lab test"
+                                },
+                            )
+                            TelemetryRow(
+                                label = "Mobile Radio",
+                                value = net?.radioInfo?.let { "${it.generationLabel} · ${it.signalNote}" }
+                                    ?: if (uiState.hasPhoneStatePermission) "Ready to measure" else "Grant optional Phone State for 4G/5G detail",
+                            )
+                            TelemetryRow(
+                                label = "Dual-Stack (IPv4/IPv6)",
+                                value = net?.routingInfo?.let {
+                                    "IPv4 ${if (it.ipv4Reachable) "${it.ipv4AvgMs ?: "--"}ms" else "No"} · IPv6 ${if (it.ipv6Reachable) "${it.ipv6AvgMs ?: "--"}ms" else "No"}"
+                                } ?: "Run Network Lab test",
+                            )
+                            TelemetryRow(
+                                label = "Metered / Private DNS",
+                                value = "${if (net?.interfaceInfo?.isMetered == true) "Metered" else "Unmetered"} · ${t.privateDnsHost ?: "Automatic"}",
+                                showDivider = false,
+                            )
+                        }
+                    }
+                }
+
+                // DNS Resolution Benchmark Table
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "DNS Resolution Benchmark")
+                        MinimalCard {
+                            if (uiState.dnsBenchmarks.isEmpty()) {
+                                Text(
+                                    text = "Run Network Lab to benchmark your system resolver against Cloudflare (1.1.1.1), Google (8.8.8.8), and Quad9 (9.9.9.9).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                uiState.dnsBenchmarks.forEachIndexed { idx, dns ->
+                                    TelemetryRow(
+                                        label = dns.providerName + if (dns.isSystemDefault) " (Active)" else "",
+                                        value = if (dns.reachable && dns.latencyMs != null) {
+                                            "${dns.latencyMs} ms · ${dns.resolverIp}"
+                                        } else {
+                                            "Timeout · ${dns.resolverIp}"
+                                        },
+                                        valueColor = if (dns.reachable) MaterialTheme.colorScheme.onSurface else semantic.critical,
+                                        showDivider = idx < uiState.dnsBenchmarks.lastIndex,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    SystemSettingsNavigator.openSettings(
+                                        context,
+                                        SystemSettingsTarget.PRIVATE_DNS_OR_NETWORK,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_private_dns_settings_button"),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text("Open Android Private DNS Settings", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
+                // Optional VPN Diagnostics (Explicit Honesty Notice)
+                item {
+                    val t = uiState.telemetry
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "VPN Diagnostics")
+                        MinimalCard {
+                            TelemetryRow(
+                                label = "VPN Tunnel State",
+                                value = if (t.vpnActive) "Active VPN Detected" else "Inactive",
+                                valueColor = if (t.vpnActive) semantic.warning else semantic.healthy,
+                                showDivider = false,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Important: A VPN does NOT automatically improve gaming ping. VPN encryption and relay hops frequently increase latency unless your ISP has a broken route to a specific region.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    SystemSettingsNavigator.openSettings(
+                                        context,
+                                        SystemSettingsTarget.VPN_SETTINGS,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_vpn_settings_button"),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text("Manage Android VPN Settings", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
             }
 
-            when (selectedSubTab) {
-                // =========================================================================
-                // SUB-TAB 0: ADVANCED ACCESS CENTER (LEVELS 1, 2, 3)
-                // =========================================================================
-                0 -> {
-                    // LEVEL 1: NORMAL ACCESS
-                    item {
-                        NexusCard(borderColor = NeonEmerald.copy(alpha = 0.45f)) {
-                            Text("LEVEL 1 • NORMAL ANDROID ACCESS (ACTIVE)", style = MaterialTheme.typography.titleSmall, color = NeonEmerald)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Uses standard, Play-policy-compliant Android SDK APIs for hardware, battery, thermal, storage, network, and read-only getprop telemetry.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedSteel,
+            // 2. ADVANCED ANDROID ACCESS (Normal / ADB / Shizuku / Root)
+            1 -> {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "Level 1 · Normal Access")
+                        MinimalCard {
+                            TelemetryRow(
+                                label = "Standard Android APIs",
+                                value = "Active",
+                                valueColor = semantic.healthy,
+                            )
+                            TelemetryRow(
+                                label = "Developer Options",
+                                value = if (uiState.telemetry.developerOptionsEnabled) "Enabled" else "Disabled",
+                            )
+                            TelemetryRow(
+                                label = "USB / Wireless ADB",
+                                value = if (uiState.telemetry.adbEnabled) "Enabled" else "Disabled",
+                                showDivider = false,
                             )
                             Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            OutlinedButton(
+                                onClick = {
+                                    SystemSettingsNavigator.openSettings(
+                                        context,
+                                        SystemSettingsTarget.DEVELOPER_OPTIONS,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_developer_options_button"),
+                                shape = MaterialTheme.shapes.small,
                             ) {
-                                OutlinedButton(
-                                    onClick = onRequestPhoneStatePermission,
-                                    enabled = !uiState.hasPhoneStatePermission,
-                                    modifier = Modifier.weight(1f),
-                                    border = BorderStroke(1.dp, if (uiState.hasPhoneStatePermission) NeonEmerald else ElectricBlueBright),
-                                ) {
-                                    Text(
-                                        text = if (uiState.hasPhoneStatePermission) "4G/5G RADIO GRANTED" else "GRANT 4G/5G RADIO",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (uiState.hasPhoneStatePermission) NeonEmerald else ElectricBlueBright,
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = { onOpenSystemSettings(SystemSettingsTarget.USAGE_ACCESS) },
-                                    modifier = Modifier.weight(1f),
-                                    border = BorderStroke(1.dp, if (uiState.hasUsageStatsPermission) NeonEmerald else TacticalOutline),
-                                ) {
-                                    Text(
-                                        text = if (uiState.hasUsageStatsPermission) "USAGE ACCESS ON" else "ENABLE USAGE ACCESS",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (uiState.hasUsageStatsPermission) NeonEmerald else IceWhite,
-                                    )
-                                }
+                                Text("Open Developer Options", style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
+                }
 
-                    // LEVEL 2: WIRELESS ADB / USB DEBUGGING BRIDGE
-                    item {
-                        NexusCard(borderColor = ElectricBlue.copy(alpha = 0.5f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Filled.Terminal, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(18.dp))
-                                Text("LEVEL 2 • WIRELESS ADB / USB DEBUGGING", style = MaterialTheme.typography.titleSmall, color = ElectricBlueBright)
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(
+                            title = "Level 2 · Authorized ADB Bridge",
+                            trailing = if (uiState.adbBridgeConnected) "CONNECTED" else "DISCONNECTED",
+                        )
+                        MinimalCard {
                             Text(
-                                text = "Developer Options: ${if (uiState.telemetry.developerOptionsEnabled) "Enabled" else "Off"} • USB/ADB Debugging: ${if (uiState.telemetry.adbEnabled) "Enabled" else "Off"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (uiState.telemetry.adbEnabled) NeonEmerald else HighAmber,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Guided Setup: 1) Settings → About Phone → tap Build Number 7×. 2) Open Developer Options → enable Wireless Debugging or USB Debugging. 3) Connect an authorized local ADB companion bridge below. Connections are never simulated.",
+                                text = "Connect to an explicitly authorized local ADB companion bridge (PC or Termux Wireless Debugging). Only allowlisted read-only diagnostic commands are permitted. Connections are never simulated.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MutedSteel,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { onOpenSystemSettings(SystemSettingsTarget.DEVELOPER_OPTIONS) },
-                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("open_dev_options_button"),
-                            ) {
-                                Text("OPEN DEVELOPER OPTIONS", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             OutlinedTextField(
                                 value = uiState.adbBridgeUrl,
                                 onValueChange = onUpdateAdbUrl,
-                                label = { Text("Authorized Companion ADB Bridge URL") },
+                                label = { Text("ADB Bridge Endpoint URL") },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("adb_bridge_url_input"),
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = onTestAdbBridge,
                                 enabled = !uiState.isTestingAdbBridge,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = IceWhite),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .testTag("test_adb_bridge_button"),
+                                shape = MaterialTheme.shapes.small,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
                             ) {
-                                if (uiState.isTestingAdbBridge) {
-                                    CircularProgressIndicator(color = IceWhite, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-                                Text("TEST REAL BRIDGE CONNECTION", style = MaterialTheme.typography.labelLarge)
-                            }
-
-                            if (!uiState.adbBridgeStatusMessage.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = uiState.adbBridgeStatusMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (uiState.adbBridgeConnected) NeonEmerald else HighAmber,
+                                    text = if (uiState.isTestingAdbBridge) "Testing Bridge..." else "Verify ADB Bridge Connection",
+                                    style = MaterialTheme.typography.labelLarge,
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("ALLOWLISTED DIAGNOSTIC COMMANDS", style = MaterialTheme.typography.labelSmall, color = MutedSteel)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            allowedAdbCommands.forEach { cmd ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 3.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = cmd,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = IceWhite,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = { pendingAdbCommand = cmd }) {
-                                        Text("RUN", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
+                            if (!uiState.adbBridgeStatusMessage.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = uiState.adbBridgeStatusMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (uiState.adbBridgeConnected) semantic.healthy else semantic.warning,
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "ALLOWLISTED DIAGNOSTIC COMMANDS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                allowedAdbCommands.forEach { cmd ->
+                                    OutlinedButton(
+                                        onClick = { onRunAdbCommand(cmd) },
+                                        modifier = Modifier.height(48.dp),
+                                        shape = MaterialTheme.shapes.small,
+                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Terminal,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(cmd, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
 
                             if (uiState.adbCommandHistory.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(color = semantic.hairline)
+                                Spacer(modifier = Modifier.height(10.dp))
                                 val latest = uiState.adbCommandHistory.first()
+                                Text(
+                                    text = "$ ${latest.command}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = latest.explanation,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = DeepNavy,
-                                    border = BorderStroke(1.dp, if (latest.succeeded) NeonEmerald else CriticalCrimson),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, semantic.hairline),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("$ ${latest.command}", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(latest.output, style = MaterialTheme.typography.bodySmall, color = IceWhite)
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text("Explanation: ${latest.explanation}", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                                    }
+                                    Text(
+                                        text = latest.output,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (latest.succeeded) semantic.healthy else semantic.warning,
+                                        modifier = Modifier.padding(10.dp),
+                                    )
                                 }
                             }
                         }
                     }
+                }
 
-                    // LEVEL 3: SHIZUKU / ROOT ACCESS
-                    item {
-                        NexusCard(borderColor = NexusPurple.copy(alpha = 0.5f)) {
+                item {
+                    val shizuku = uiState.shizukuStatus
+                    val root = uiState.rootStatus
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "Level 3 · Shizuku & Root Detection")
+                        MinimalCard {
+                            TelemetryRow(
+                                label = "Shizuku Manager",
+                                value = when {
+                                    shizuku == null -> "Checking..."
+                                    shizuku.isInstalled -> "Installed (v${shizuku.versionName ?: "?"})"
+                                    else -> "Not Installed"
+                                },
+                            )
+                            if (shizuku != null) {
+                                Text(
+                                    text = shizuku.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            TelemetryRow(
+                                label = "Root (Magisk / su)",
+                                value = when {
+                                    root == null -> "Checking..."
+                                    root.isAuthorized -> "Authorized (uid=0)"
+                                    root.suBinaryFound -> "su Binary Found (Unconfirmed)"
+                                    else -> "Not Detected"
+                                },
+                                showDivider = false,
+                            )
+                            if (root != null) {
+                                Text(
+                                    text = root.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(Icons.Filled.Security, contentDescription = null, tint = NexusPurpleSoft, modifier = Modifier.size(18.dp))
-                                    Text("LEVEL 3 • SHIZUKU / ROOT ACCESS", style = MaterialTheme.typography.titleSmall, color = NexusPurpleSoft)
-                                }
-                                TextButton(onClick = onRefreshPrivileges) {
-                                    Text("RE-CHECK", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-                            val shizuku = uiState.shizukuStatus
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = DeepGraphite.copy(alpha = 0.7f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = "Shizuku: ${if (shizuku?.isInstalled == true) "Installed (${shizuku.versionName})" else "Not Installed"}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (shizuku?.isInstalled == true) NeonEmerald else MutedSteel,
-                                    )
-                                    Text(shizuku?.detail ?: "Checking...", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-                            val root = uiState.rootStatus
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = DeepGraphite.copy(alpha = 0.7f),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = "Root (su): ${
-                                            when {
-                                                root?.isAuthorized == true -> "Authorized (uid=0)"
-                                                root?.suBinaryFound == true -> "Binary Found (Not Requested)"
-                                                else -> "Not Detected"
-                                            }
-                                        }",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = when {
-                                            root?.isAuthorized == true -> NeonEmerald
-                                            root?.suBinaryFound == true -> HighAmber
-                                            else -> MutedSteel
-                                        },
-                                    )
-                                    Text(root?.detail ?: "Checking...", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                                }
-                            }
-
-                            if (root?.suBinaryFound == true && !root.isAuthorized) {
-                                Spacer(modifier = Modifier.height(8.dp))
                                 OutlinedButton(
-                                    onClick = { showRootConfirmDialog = true },
-                                    border = BorderStroke(1.dp, HighAmber),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text("REQUEST EXPLICIT ROOT VERIFICATION", style = MaterialTheme.typography.labelSmall, color = HighAmber)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // =========================================================================
-                // SUB-TAB 1: VPN & NETWORK TOOLS
-                // =========================================================================
-                1 -> {
-                    item {
-                        val t = uiState.telemetry
-                        NexusCard(borderColor = ElectricBlue.copy(alpha = 0.45f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Filled.VpnKey, contentDescription = null, tint = NexusPurpleSoft, modifier = Modifier.size(18.dp))
-                                Text("VPN CONNECTION STATUS & HONEST ADVISORY", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = if (t.vpnActive) "VPN Tunnel Detected (${t.networkTransportLabel})" else "No Active VPN Tunnel (${t.networkTransportLabel})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (t.vpnActive) NexusPurpleSoft else NeonEmerald,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Nexus OS never auto-enables a VPN and never claims a VPN lowers gaming ping. Routing traffic through a VPN adds encryption overhead and extra hops, which can increase latency unless your ISP has broken direct peering.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedSteel,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = { onOpenSystemSettings(SystemSettingsTarget.VPN_SETTINGS) },
-                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("open_vpn_settings_button"),
-                            ) {
-                                Text("MANAGE ANDROID VPN PROVIDERS", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                            }
-                        }
-                    }
-
-                    item {
-                        val samples = uiState.liveLatencyHistoryMs
-                        val avg = if (samples.isNotEmpty()) samples.average().toInt() else null
-                        val min = samples.minOrNull()
-                        val max = samples.maxOrNull()
-
-                        NexusCard {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Filled.Speed, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(18.dp))
-                                Text("LIVE NETWORK LATENCY MONITOR", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Min: ${min ?: "--"} ms  •  Avg: ${avg ?: "--"} ms  •  Max: ${max ?: "--"} ms  (TCP 1.1.1.1:443)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ElectricBlueBright,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            LiveLatencySparklineChart(samplesMs = samples)
-                        }
-                    }
-
-                    item {
-                        NexusCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(Icons.Filled.Dns, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(18.dp))
-                                    Text("DNS CONFIGURATION & BENCHMARK", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                                }
-                                TextButton(
-                                    onClick = onRunDnsBenchmark,
-                                    enabled = !uiState.isBenchmarkingDns,
-                                ) {
-                                    Text(if (uiState.isBenchmarkingDns) "TESTING..." else "BENCHMARK", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Current Private DNS: ${uiState.telemetry.privateDnsHost ?: "Automatic / Off"}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NeonEmerald,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            val resolvers = listOf(
-                                Triple("Cloudflare DNS", "one.one.one.one", "1.1.1.1"),
-                                Triple("Google Public DNS", "dns.google", "8.8.8.8"),
-                                Triple("Quad9 Security DNS", "dns.quad9.net", "9.9.9.9"),
-                            )
-                            resolvers.forEach { (name, host, ip) ->
-                                val bench = uiState.dnsBenchmarks.firstOrNull { it.resolverIp == ip }
-                                Row(
+                                    onClick = onRefreshPrivileges,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("recheck_privileges_button"),
+                                    shape = MaterialTheme.shapes.small,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(name, style = MaterialTheme.typography.titleMedium, color = IceWhite)
-                                        Text(
-                                            text = "$host • ${bench?.latencyMs?.let { "${it} ms" } ?: "Tap Benchmark to test"}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MutedSteel,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onCopyText(name, host) },
-                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                    Text("Re-check", style = MaterialTheme.typography.labelLarge)
+                                }
+                                if (root?.suBinaryFound == true) {
+                                    Button(
+                                        onClick = onVerifyRoot,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("verify_root_button"),
+                                        shape = MaterialTheme.shapes.small,
                                     ) {
-                                        Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.cd_copy_value), tint = ElectricBlueBright, modifier = Modifier.size(18.dp))
+                                        Text("Check Root", style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedButton(
-                                onClick = { onOpenSystemSettings(SystemSettingsTarget.PRIVATE_DNS_OR_NETWORK) },
-                                border = BorderStroke(1.dp, TacticalOutline),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("OPEN ANDROID PRIVATE DNS SETTINGS", style = MaterialTheme.typography.labelSmall, color = IceWhite)
                             }
                         }
                     }
                 }
+            }
 
-                // =========================================================================
-                // SUB-TAB 2: UPDATE CENTER & CONSENT-GATED CLOUD SYNC
-                // =========================================================================
-                2 -> {
-                    item {
-                        val upd = uiState.updateState
-                        NexusCard(borderColor = ElectricBlue.copy(alpha = 0.45f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = ElectricBlueBright, modifier = Modifier.size(20.dp))
-                                Text("UPDATE CENTER", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Installed Version: v${upd.currentVersionName} (Build ${upd.currentVersionCode})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ElectricBlueBright,
+            // 3. UPDATE CENTER & CONSENT-GATED CLOUD BACKUP
+            2 -> {
+                item {
+                    val upd = uiState.updateState
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "Update Center")
+                        MinimalCard {
+                            TelemetryRow(
+                                label = "Installed Version",
+                                value = "v${upd.currentVersionName} (code ${upd.currentVersionCode})",
+                            )
+                            TelemetryRow(
+                                label = "Release Status",
+                                value = upd.status.name.replace("_", " "),
+                                valueColor = when (upd.status) {
+                                    UpdateStatus.UP_TO_DATE -> semantic.healthy
+                                    UpdateStatus.UPDATE_AVAILABLE -> semantic.warning
+                                    UpdateStatus.ERROR -> semantic.critical
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
+                                showDivider = false,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = upd.statusMessage,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = when (upd.status) {
-                                    UpdateStatus.UP_TO_DATE -> NeonEmerald
-                                    UpdateStatus.UPDATE_AVAILABLE -> ElectricBlueBright
-                                    UpdateStatus.ERROR -> HighAmber
-                                    else -> MutedSteel
-                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             OutlinedTextField(
                                 value = uiState.customUpdateFeedUrl,
-                                onValueChange = onUpdateFeedUrlChange,
-                                label = { Text("Optional HTTPS GitHub Releases API URL") },
+                                onValueChange = onUpdateCustomFeedUrl,
+                                label = { Text("HTTPS GitHub Releases API URL (Optional)") },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = onCheckForUpdates,
-                                enabled = upd.status != UpdateStatus.CHECKING,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = IceWhite),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .testTag("update_feed_url_input"),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = onCheckUpdates,
+                                enabled = upd.status != UpdateStatus.CHECKING,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
                                     .testTag("check_updates_button"),
+                                shape = MaterialTheme.shapes.small,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
                             ) {
-                                if (upd.status == UpdateStatus.CHECKING) {
-                                    CircularProgressIndicator(color = IceWhite, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-                                Text(stringResource(R.string.action_check_updates), style = MaterialTheme.typography.labelLarge)
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (upd.status == UpdateStatus.CHECKING) "Checking..." else "Check for Updates",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
 
-                            if (upd.status == UpdateStatus.UPDATE_AVAILABLE && !upd.latestReleaseUrl.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                            if (!upd.latestReleaseUrl.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedButton(
-                                    onClick = { onOpenUrlExternal(upd.latestReleaseUrl) },
-                                    border = BorderStroke(1.dp, NeonEmerald),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(upd.latestReleaseUrl))
+                                        context.startActivity(intent)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("open_verified_release_button"),
+                                    shape = MaterialTheme.shapes.small,
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("DOWNLOAD VERIFIED RELEASE v${upd.latestVersionName}", style = MaterialTheme.typography.labelSmall, color = NeonEmerald)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text("VERSION HISTORY & CHANGELOG", style = MaterialTheme.typography.labelSmall, color = MutedSteel)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            upd.changelog.forEach { entry ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = DeepGraphite.copy(alpha = 0.65f),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text("v${entry.version} • ${entry.date}", style = MaterialTheme.typography.labelMedium, color = IceWhite)
-                                        entry.notes.forEach { line ->
-                                            Text("• $line", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                                        }
-                                    }
+                                    Text("Open Verified HTTPS Release", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
                     }
+                }
 
-                    // Privacy & Optional Firebase Cloud Backup Card
-                    item {
-                        NexusCard(borderColor = NexusPurple.copy(alpha = 0.45f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Filled.CloudDone, contentDescription = null, tint = if (signedInUserLabel != null) NeonEmerald else NexusPurpleSoft, modifier = Modifier.size(20.dp))
-                                Text("PRIVACY & OPTIONAL CLOUD SYNC (FIREBASE)", style = MaterialTheme.typography.titleSmall, color = IceWhite)
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Private diagnostic logs are NEVER uploaded automatically. Sign in with Google only if you want to explicitly save scan summaries to your isolated Firebase account.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MutedSteel,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            if (signedInUserLabel == null) {
-                                Button(
-                                    onClick = onGoogleSignInClick,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = NexusPurple, contentColor = IceWhite),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("google_sign_in_button"),
-                                ) {
-                                    Text(stringResource(R.string.action_sign_in_google), style = MaterialTheme.typography.labelLarge)
-                                }
-                            } else {
+                // Changelog
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(title = "Changelog")
+                        uiState.updateState.changelog.forEach { entry ->
+                            MinimalCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = NeonEmerald, modifier = Modifier.size(16.dp))
-                                        Text(signedInUserLabel, style = MaterialTheme.typography.labelMedium, color = IceWhite)
-                                    }
-                                    OutlinedButton(
-                                        onClick = onSignOutClick,
-                                        border = BorderStroke(1.dp, CriticalCrimson.copy(alpha = 0.65f)),
-                                        modifier = Modifier.testTag("sign_out_button"),
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = stringResource(R.string.cd_sign_out), tint = CriticalCrimson, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.action_sign_out), style = MaterialTheme.typography.labelSmall, color = CriticalCrimson)
-                                    }
+                                    Text(
+                                        text = "v${entry.version}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    MonospaceBadge(text = entry.date)
                                 }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                entry.notes.forEach { note ->
+                                    Text(
+                                        text = "· $note",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+                            }
+                        }
+                    }
+                }
 
-                                Spacer(modifier = Modifier.height(10.dp))
-                                when (val cloudState = uiState.cloudHistoryState) {
-                                    CloudHistoryUiState.Loading -> {
-                                        Text("Loading saved cloud summaries...", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
+                // Consent-Gated Cloud Backup
+                if (isFirebaseAvailable) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionHeader(
+                                title = "Private Cloud Sync",
+                                trailing = if (signedInUserName != null) "SIGNED IN" else "LOCAL ONLY",
+                            )
+                            MinimalCard {
+                                Text(
+                                    text = "Diagnostic logs stay on-device by default. Sign in with Google only if you want to save encrypted diagnostic summaries to your private cloud account.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                if (signedInUserName == null) {
+                                    OutlinedButton(
+                                        onClick = onGoogleSignInClick,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("cloud_google_signin_button"),
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Text("Sign in with Google", style = MaterialTheme.typography.labelLarge)
                                     }
-                                    is CloudHistoryUiState.Error -> {
-                                        Text("Cloud error: ${cloudState.message}", style = MaterialTheme.typography.bodySmall, color = CriticalCrimson)
+                                } else {
+                                    TelemetryRow(
+                                        label = "Account",
+                                        value = signedInUserName,
+                                        showDivider = false,
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Button(
+                                            onClick = onSaveScanToCloud,
+                                            enabled = !uiState.isUploadingCloudBackup,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("save_scan_to_cloud_button"),
+                                            shape = MaterialTheme.shapes.small,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CloudUpload,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Save Summary", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onSignOutClick,
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("cloud_signout_button"),
+                                            shape = MaterialTheme.shapes.small,
+                                        ) {
+                                            Text("Sign Out", style = MaterialTheme.typography.labelLarge)
+                                        }
                                     }
-                                    is CloudHistoryUiState.Success -> {
-                                        if (cloudState.reports.isEmpty()) {
-                                            Text("No summaries saved to cloud yet. Run a Deep Scan and tap Save to Cloud if desired.", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                                        } else {
-                                            Text("SAVED CLOUD SUMMARIES (${cloudState.reports.size})", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            cloudState.reports.take(10).forEach { rep ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(vertical = 4.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = "Health ${rep.afterHealthScore}% • ${dateFormat.format(Date(rep.displayTimestampMs()))}",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = IceWhite,
-                                                        )
-                                                        Text(rep.summaryNote, style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onDeleteCloudReport(rep.id) },
-                                                        modifier = Modifier.minimumInteractiveComponentSize(),
-                                                    ) {
-                                                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.cd_delete_report), tint = MutedSteel, modifier = Modifier.size(18.dp))
-                                                    }
+
+                                    val historyState = uiState.cloudHistoryState
+                                    if (historyState is CloudHistoryUiState.Success && historyState.reports.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        HorizontalDivider(color = semantic.hairline)
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        val fmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.US) }
+                                        historyState.reports.take(5).forEach { report ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = report.summaryNote.ifBlank { "Health ${report.afterHealthScore}%" },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = fmt.format(Date(report.displayTimestampMs())),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                IconButton(onClick = { onDeleteCloudReport(report.id) }) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.DeleteOutline,
+                                                        contentDescription = "Delete cloud summary",
+                                                        tint = semantic.critical,
+                                                    )
                                                 }
                                             }
                                         }
@@ -718,66 +803,7 @@ fun ToolsHubScreen(
                 }
             }
         }
-    }
 
-    if (showRootConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showRootConfirmDialog = false },
-            containerColor = ObsidianCard,
-            title = { Text("Confirm Level 3 Root Check", color = IceWhite) },
-            text = {
-                Text(
-                    text = "Nexus OS will execute `su -c id` strictly to check whether your root manager (Magisk/KernelSU) grants authorization. No files will be modified.",
-                    color = MutedSteel,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showRootConfirmDialog = false
-                        onConfirmVerifyRoot()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HighAmber, contentColor = AmoledBlack),
-                ) {
-                    Text("VERIFY ROOT")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRootConfirmDialog = false }) {
-                    Text("CANCEL", color = IceWhite)
-                }
-            },
-        )
-    }
-
-    if (pendingAdbCommand != null) {
-        val cmd = pendingAdbCommand!!
-        AlertDialog(
-            onDismissRequest = { pendingAdbCommand = null },
-            containerColor = ObsidianCard,
-            title = { Text("Authorize ADB Diagnostic Command", color = IceWhite) },
-            text = {
-                Text(
-                    text = "Send read-only command `$cmd` to your configured companion bridge (${uiState.adbBridgeUrl})? Nexus OS never executes hidden commands.",
-                    color = MutedSteel,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingAdbCommand = null
-                        onRunAdbCommand(cmd)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = IceWhite),
-                ) {
-                    Text("EXECUTE")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingAdbCommand = null }) {
-                    Text("CANCEL", color = IceWhite)
-                }
-            },
-        )
+        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }

@@ -149,16 +149,18 @@ class UpdateCenterManager(
         }
     }
 
-    private fun isRemoteVersionNewer(current: String, remote: String): Boolean {
-        val curParts = current.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val remParts = remote.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val maxLen = maxOf(curParts.size, remParts.size)
-        for (i in 0 until maxLen) {
-            val c = curParts.getOrElse(i) { 0 }
-            val r = remParts.getOrElse(i) { 0 }
-            if (r > c) return true
-            if (r < c) return false
+    companion object {
+        fun isRemoteVersionNewer(current: String, remote: String): Boolean {
+            val curParts = current.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+            val remParts = remote.split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+            val maxLen = maxOf(curParts.size, remParts.size)
+            for (i in 0 until maxLen) {
+                val c = curParts.getOrElse(i) { 0 }
+                val r = remParts.getOrElse(i) { 0 }
+                if (r > c) return true
+                if (r < c) return false
+            }
+            return false
         }
-        return false
     }
 }

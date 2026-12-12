@@ -10,6 +10,7 @@ import com.example.data.CloudScanReport
 import com.example.data.resolveFirestoreDatabaseId
 import com.example.model.DnsBenchmarkResult
 import com.example.model.GameProfile
+import com.example.model.NetworkScanSnapshot
 import com.example.network.NetworkMonitor
 import com.example.network.NetworkScanner
 import com.example.nexus.engine.AdvancedAccessEngine
@@ -23,12 +24,14 @@ import com.example.nexus.model.DeepScanProgress
 import com.example.nexus.model.DeepScanResult
 import com.example.nexus.model.DeviceTelemetrySnapshot
 import com.example.nexus.model.DiagnosticFinding
-import com.example.nexus.model.DiagnosticStatus
+import com.example.nexus.model.InstalledGameInfo
 import com.example.nexus.model.RepairSessionStep
+import com.example.nexus.model.RomBackupDiffItem
 import com.example.nexus.model.RomBackupSnapshot
 import com.example.nexus.model.RomConfigFileInfo
 import com.example.nexus.model.RomPropertyEntry
 import com.example.nexus.model.RootStatusInfo
+import com.example.nexus.model.ScanModuleType
 import com.example.nexus.model.ShizukuStatusInfo
 import com.example.nexus.model.UpdateCenterState
 import com.example.nexus.model.UpdateStatus
@@ -49,16 +52,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val TAG = "NexusViewModel"
+private const val PREFS_NAME = "nexus_os_prefs"
+private const val KEY_DARK_THEME = "dark_theme"
 
 data class NexusUiState(
+    val isDarkTheme: Boolean = true,
     val telemetry: DeviceTelemetrySnapshot = DeviceTelemetrySnapshot(),
     val isRefreshingTelemetry: Boolean = false,
     val hasPhoneStatePermission: Boolean = false,
     val hasUsageStatsPermission: Boolean = false,
-    val liveLatencyHistoryMs: List<Int> = emptyList(),
+    val installedGames: List<InstalledGameInfo> = emptyList(),
+    val selectedGamePackage: String? = null,
+    val networkLabSnapshot: NetworkScanSnapshot? = null,
     val dnsBenchmarks: List<DnsBenchmarkResult> = emptyList(),
-    val isBenchmarkingDns: Boolean = false,
+    val isRunningNetworkLab: Boolean = false,
     val isScanning: Boolean = false,
+    val activeModuleScanning: ScanModuleType? = null,
     val scanProgress: DeepScanProgress? = null,
     val latestScanResult: DeepScanResult? = null,
     val activeRepairSession: RepairSessionStep? = null,
@@ -66,6 +75,8 @@ data class NexusUiState(
     val romConfigFiles: List<RomConfigFileInfo> = emptyList(),
     val romProperties: List<RomPropertyEntry> = emptyList(),
     val romBackups: List<RomBackupSnapshot> = emptyList(),
+    val verifiedBackupId: String? = null,
+    val backupDiffItems: List<RomBackupDiffItem> = emptyList(),
     val isLoadingRomConfig: Boolean = false,
     val adbBridgeUrl: String = "http://127.0.0.1:8787",
     val adbBridgeStatusMessage: String? = null,
@@ -85,6 +96,7 @@ class NexusViewModel(
     private val appContext: Context,
 ) : ViewModel() {
 
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val telemetryCollector = SystemTelemetryCollector(appContext)
     private val networkMonitor = NetworkMonitor(appContext)
     private val networkScanner = NetworkScanner(appContext, networkMonitor)
@@ -108,6 +120,7 @@ class NexusViewModel(
 
     private val _uiState = MutableStateFlow(
         NexusUiState(
+            isDarkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
             updateState = updateManager.getInitialState(),
         ),
     )
@@ -120,10 +133,17 @@ class NexusViewModel(
     init {
         networkMonitor.startMonitoring()
         refreshPermissions()
+        refreshInstalledGames()
         refreshDashboardTelemetry()
         refreshRomConfiguration()
         refreshPrivilegeStatuses()
         startLiveLatencyMonitor()
+    }
+
+    fun toggleTheme() {
+        val next = !_uiState.value.isDarkTheme
+        prefs.edit().putBoolean(KEY_DARK_THEME, next).apply()
+        _uiState.update { it.copy(isDarkTheme = next) }
     }
 
     fun refreshPermissions() {
@@ -136,12 +156,29 @@ class NexusViewModel(
         networkMonitor.refreshStateFromSystem()
     }
 
+    fun refreshInstalledGames() {
+        val games = deepScanner.detectInstalledGames()
+        _uiState.update { state ->
+            val keepSelection = state.selectedGamePackage?.takeIf { pkg ->
+                games.any { it.packageName == pkg }
+            }
+            state.copy(
+                installedGames = games,
+                selectedGamePackage = keepSelection,
+            )
+        }
+    }
+
+    fun selectInstalledGame(packageName: String?) {
+        _uiState.update { it.copy(selectedGamePackage = packageName) }
+    }
+
     fun refreshDashboardTelemetry() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingTelemetry = true) }
             try {
                 val snap = telemetryCollector.collectTelemetry()
-                val existingPing = _uiState.value.liveLatencyHistoryMs.lastOrNull()
+                val existingPing = _uiState.value.telemetry.livePingMs
                 _uiState.update {
                     it.copy(
                         telemetry = snap.copy(livePingMs = existingPing ?: snap.livePingMs),
@@ -167,12 +204,14 @@ class NexusViewModel(
         _uiState.update {
             it.copy(
                 isScanning = true,
+                activeModuleScanning = null,
                 scanProgress = null,
             )
         }
         scanJob = viewModelScope.launch {
             try {
                 val result = deepScanner.runFullDeepScan(
+                    selectedGamePackage = _uiState.value.selectedGamePackage,
                     onProgress = { progress ->
                         _uiState.update { it.copy(scanProgress = progress) }
                     },
@@ -180,8 +219,11 @@ class NexusViewModel(
                 _uiState.update {
                     it.copy(
                         isScanning = false,
+                        activeModuleScanning = null,
                         latestScanResult = result,
                         telemetry = result.deviceSnapshot,
+                        installedGames = result.installedGames,
+                        networkLabSnapshot = result.networkSnapshot ?: it.networkLabSnapshot,
                         dnsBenchmarks = result.networkSnapshot?.dnsBenchmarks ?: it.dnsBenchmarks,
                     )
                 }
@@ -192,7 +234,54 @@ class NexusViewModel(
                 _uiState.update {
                     it.copy(
                         isScanning = false,
-                        snackbarMessage = "Deep scan interrupted: ${e.localizedMessage ?: "Unknown error"}",
+                        activeModuleScanning = null,
+                        snackbarMessage = "Scan interrupted: ${e.localizedMessage ?: "Unknown error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun runSingleModuleScan(module: ScanModuleType) {
+        scanJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isScanning = true,
+                activeModuleScanning = module,
+                scanProgress = null,
+            )
+        }
+        scanJob = viewModelScope.launch {
+            try {
+                val result = deepScanner.runModuleScan(
+                    module = module,
+                    selectedGamePackage = _uiState.value.selectedGamePackage,
+                    previousResult = _uiState.value.latestScanResult,
+                    onProgress = { progress ->
+                        _uiState.update { it.copy(scanProgress = progress) }
+                    },
+                )
+                _uiState.update {
+                    it.copy(
+                        isScanning = false,
+                        activeModuleScanning = null,
+                        latestScanResult = result,
+                        telemetry = result.deviceSnapshot,
+                        installedGames = result.installedGames,
+                        networkLabSnapshot = result.networkSnapshot ?: it.networkLabSnapshot,
+                        dnsBenchmarks = result.networkSnapshot?.dnsBenchmarks ?: it.dnsBenchmarks,
+                        snackbarMessage = "${module.label} module scan finished.",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Module scan failed", e)
+                _uiState.update {
+                    it.copy(
+                        isScanning = false,
+                        activeModuleScanning = null,
+                        snackbarMessage = "${module.label} scan interrupted: ${e.localizedMessage ?: "Unknown error"}",
                     )
                 }
             }
@@ -299,7 +388,7 @@ class NexusViewModel(
                     _uiState.update {
                         it.copy(
                             romBackups = updatedList,
-                            snackbarMessage = "Saved backup (${snapshot.propertyCount} properties) locally.",
+                            snackbarMessage = "Backup saved (${snapshot.propertyCount} properties).",
                         )
                     }
                 }
@@ -311,13 +400,31 @@ class NexusViewModel(
         }
     }
 
+    fun verifyBackupAgainstLive(backup: RomBackupSnapshot) {
+        val diff = RomConfigManager.compareBackupAgainstLive(backup, _uiState.value.romProperties)
+        val changedCount = diff.count { it.changed }
+        _uiState.update {
+            it.copy(
+                verifiedBackupId = backup.id,
+                backupDiffItems = diff,
+                snackbarMessage = if (changedCount == 0) {
+                    "Verified: 0 property changes since backup."
+                } else {
+                    "Verified: $changedCount property difference(s) vs live device state."
+                },
+            )
+        }
+    }
+
     fun deleteRomBackup(backupId: String) {
         viewModelScope.launch {
             romConfigManager.deleteBackup(backupId)
             val updatedList = romConfigManager.listBackups()
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                state.copy(
                     romBackups = updatedList,
+                    verifiedBackupId = if (state.verifiedBackupId == backupId) null else state.verifiedBackupId,
+                    backupDiffItems = if (state.verifiedBackupId == backupId) emptyList() else state.backupDiffItems,
                     snackbarMessage = "Backup snapshot removed.",
                 )
             }
@@ -396,9 +503,9 @@ class NexusViewModel(
         }
     }
 
-    fun runQuickDnsBenchmark() {
+    fun runNetworkLabDiagnostics() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isBenchmarkingDns = true) }
+            _uiState.update { it.copy(isRunningNetworkLab = true) }
             try {
                 val netSnap = networkScanner.runCompleteScan(
                     activeGame = GameProfile.GENERAL,
@@ -406,15 +513,19 @@ class NexusViewModel(
                 )
                 _uiState.update {
                     it.copy(
+                        networkLabSnapshot = netSnap,
                         dnsBenchmarks = netSnap.dnsBenchmarks,
-                        isBenchmarkingDns = false,
+                        telemetry = it.telemetry.copy(
+                            livePingMs = netSnap.coreLatencyStats.avgPingMs ?: it.telemetry.livePingMs,
+                        ),
+                        isRunningNetworkLab = false,
                     )
                 }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        isBenchmarkingDns = false,
-                        snackbarMessage = "DNS benchmark failed: ${e.localizedMessage ?: "Offline"}",
+                        isRunningNetworkLab = false,
+                        snackbarMessage = "Network test failed: ${e.localizedMessage ?: "Offline"}",
                     )
                 }
             }
@@ -435,9 +546,6 @@ class NexusViewModel(
         }
     }
 
-    /**
-     * Strictly gated behind Google Sign-In. Called ONLY when an authenticated user exists.
-     */
     fun attachCloudHistoryObserver(userId: String, displayName: String) {
         cloudObserveJob?.cancel()
         viewModelScope.launch {
@@ -476,10 +584,6 @@ class NexusViewModel(
         _uiState.update { it.copy(cloudHistoryState = CloudHistoryUiState.Success(emptyList())) }
     }
 
-    /**
-     * Explicit user-consented upload of the latest scan summary to Firebase Firestore.
-     * Never called automatically without the user tapping "Save to Cloud".
-     */
     fun saveLatestScanToCloudWithConsent() {
         if (FirebaseApp.getApps(appContext).isEmpty()) {
             _uiState.update { it.copy(snackbarMessage = "Firebase is not configured in this build.") }
@@ -493,12 +597,12 @@ class NexusViewModel(
         val scan = _uiState.value.latestScanResult
         val netSnap = scan?.networkSnapshot
         if (scan == null || netSnap == null) {
-            _uiState.update { it.copy(snackbarMessage = "Run a Deep System Scan first before saving to cloud.") }
+            _uiState.update { it.copy(snackbarMessage = "Run a full system scan first before saving to cloud.") }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isUploadingCloudBackup = true) }
-            val summaryText = "${scan.deviceSnapshot.customRomName} • Health ${scan.healthScore}% • " +
+            val summaryText = "${scan.deviceSnapshot.customRomName} · Health ${scan.healthScore}% · " +
                 "${scan.criticalCount} critical, ${scan.warningCount} warning, ${scan.healthyCount} healthy"
             cloudRepository.saveScanSnapshot(
                 userId = user.uid,
@@ -509,7 +613,7 @@ class NexusViewModel(
                 _uiState.update {
                     it.copy(
                         isUploadingCloudBackup = false,
-                        snackbarMessage = "Diagnostic summary saved privately to your Firebase account.",
+                        snackbarMessage = "Diagnostic summary saved privately to your account.",
                     )
                 }
             }.onFailure { err ->
@@ -548,19 +652,17 @@ class NexusViewModel(
         latencyJob?.cancel()
         latencyJob = viewModelScope.launch {
             while (isActive) {
-                if (!_uiState.value.isScanning) {
+                if (!_uiState.value.isScanning && !_uiState.value.isRunningNetworkLab) {
                     val rtt = networkScanner.measureQuickPingMs("1.1.1.1", 443)
                     if (rtt != null) {
                         _uiState.update { state ->
-                            val updated = (state.liveLatencyHistoryMs + rtt).takeLast(20)
                             state.copy(
-                                liveLatencyHistoryMs = updated,
                                 telemetry = state.telemetry.copy(livePingMs = rtt),
                             )
                         }
                     }
                 }
-                delay(5000L)
+                delay(6000L)
             }
         }
     }

@@ -1,11 +1,10 @@
 package com.example.nexus.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,21 +17,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -44,516 +40,427 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.nexus.model.DiagnosticFinding
 import com.example.nexus.model.DiagnosticStatus
 import com.example.nexus.model.ScanModuleType
 import com.example.nexus.viewmodel.NexusUiState
-import com.example.ui.components.DiagnosticStatusBadge
-import com.example.ui.components.NexusCard
-import com.example.ui.components.NexusHealthRing
-import com.example.ui.components.diagnosticStatusColor
-import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.CriticalCrimson
-import com.example.ui.theme.DeepGraphite
-import com.example.ui.theme.ElectricBlue
-import com.example.ui.theme.ElectricBlueBright
-import com.example.ui.theme.HighAmber
-import com.example.ui.theme.IceWhite
-import com.example.ui.theme.InspectSlate
-import com.example.ui.theme.MutedSteel
-import com.example.ui.theme.NeonEmerald
-import com.example.ui.theme.NexusPurple
-import com.example.ui.theme.NexusPurpleSoft
-import com.example.ui.theme.TacticalOutline
+import com.example.ui.components.MinimalCard
+import com.example.ui.components.MinimalProgressBar
+import com.example.ui.components.MonospaceBadge
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalNexusColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeepScannerScreen(
     uiState: NexusUiState,
-    isSignedIn: Boolean,
-    onRunScan: () -> Unit,
-    onLaunchRepairForFinding: (DiagnosticFinding) -> Unit,
-    onSaveSummaryToCloud: () -> Unit,
-    onOpenToolsCloudSignIn: () -> Unit,
+    onStartFullScan: () -> Unit,
+    onRunModuleScan: (ScanModuleType) -> Unit,
+    onSelectInstalledGame: (String?) -> Unit,
+    onRefreshInstalledGames: () -> Unit,
+    onRepairFinding: (DiagnosticFinding) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var selectedModule by remember { mutableStateOf<ScanModuleType?>(null) }
-    var selectedStatus by remember { mutableStateOf<DiagnosticStatus?>(null) }
+    var selectedStatusFilter by remember { mutableStateOf<DiagnosticStatus?>(null) }
+    var selectedModuleFilter by remember { mutableStateOf<ScanModuleType?>(null) }
 
-    val result = uiState.latestScanResult
-    val filteredFindings = remember(result, selectedModule, selectedStatus) {
-        result?.findings.orEmpty().filter { finding ->
-            (selectedModule == null || finding.module == selectedModule) &&
-                (selectedStatus == null || finding.status == selectedStatus)
+    val scan = uiState.latestScanResult
+    val filteredFindings = remember(scan, selectedStatusFilter, selectedModuleFilter) {
+        scan?.findings.orEmpty().filter { finding ->
+            (selectedStatusFilter == null || finding.status == selectedStatusFilter) &&
+                (selectedModuleFilter == null || finding.module == selectedModuleFilter)
         }
     }
 
-    Box(
-        modifier = Modifier
+    LazyColumn(
+        modifier = modifier
             .fillMaxSize()
-            .background(AmoledBlack),
-        contentAlignment = Alignment.TopCenter,
+            .widthIn(max = 720.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        item {
+            Column {
+                Text(
+                    text = "System Scanner",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Run a complete diagnostic audit or inspect System, Network, Custom ROM, Gaming, and Storage independently.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Primary Full Scan + Independent Module Runners
+        item {
+            MinimalCard {
+                Button(
+                    onClick = onStartFullScan,
+                    enabled = !uiState.isScanning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("start_full_deep_scan_button"),
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "DEEP SYSTEM SCANNER",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = IceWhite,
-                        )
-                        Text(
-                            text = "5-Module Android, Custom ROM, Network, Gaming & Storage Audit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MutedSteel,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Button(
-                        onClick = onRunScan,
-                        enabled = !uiState.isScanning,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricBlue,
-                            contentColor = IceWhite,
-                        ),
-                        modifier = Modifier.testTag("scanner_run_button"),
-                    ) {
-                        Icon(Icons.Filled.Radar, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (result == null) "SCAN" else "RE-SCAN", style = MaterialTheme.typography.labelLarge)
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.Radar,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (uiState.isScanning && uiState.activeModuleScanning == null) {
+                            "Running Full Scan..."
+                        } else {
+                            "Run All 5 Modules"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
-            }
 
-            // Active Scan Progress Card
-            if (uiState.isScanning) {
-                item {
-                    val prog = uiState.scanProgress
-                    NexusCard(borderColor = ElectricBlueBright.copy(alpha = 0.6f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                color = ElectricBlueBright,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Column {
-                                Text(
-                                    text = prog?.currentModule?.label ?: "Initializing Diagnostic Engine...",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = IceWhite,
-                                )
-                                Text(
-                                    text = prog?.logLine ?: "Collecting genuine Android system telemetry...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ElectricBlueBright,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { prog?.progressFraction ?: 0.08f },
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "INDEPENDENT MODULE INSPECTIONS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ScanModuleType.entries.forEach { module ->
+                        val isThisRunning = uiState.isScanning && uiState.activeModuleScanning == module
+                        OutlinedButton(
+                            onClick = { onRunModuleScan(module) },
+                            enabled = !uiState.isScanning,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp),
-                            color = ElectricBlueBright,
-                            trackColor = DeepGraphite,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ScanModuleType.entries.forEach { mod ->
-                                val done = prog?.completedModules?.contains(mod) == true
-                                val active = prog?.currentModule == mod
-                                val color = when {
-                                    done -> NeonEmerald
-                                    active -> ElectricBlueBright
-                                    else -> MutedSteel
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = color.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
-                                ) {
-                                    Text(
-                                        text = mod.shortLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = color,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (result == null && !uiState.isScanning) {
-                item {
-                    NexusCard {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .height(48.dp)
+                                .testTag("run_module_${module.name.lowercase()}"),
+                            shape = MaterialTheme.shapes.small,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Radar,
+                                imageVector = Icons.Outlined.PlayArrow,
                                 contentDescription = null,
-                                tint = ElectricBlueBright,
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(16.dp),
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Ready for Full System Audit",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = IceWhite,
-                            )
-                            Text(
-                                text = "Executes real diagnostics across Android System, Custom ROM properties, DNS/Latency/Packet Loss, Installed Games & Storage headroom. No synthetic or mock results are ever generated.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MutedSteel,
-                                textAlign = TextAlign.Center,
+                                text = if (isThisRunning) "${module.shortLabel}..." else module.shortLabel,
+                                style = MaterialTheme.typography.labelMedium,
                             )
                         }
                     }
                 }
-            } else if (result != null) {
-                // Result Summary Hero
-                item {
-                    NexusCard(borderColor = ElectricBlue.copy(alpha = 0.45f)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            NexusHealthRing(
-                                score = result.healthScore,
-                                subtitle = "SCORE",
-                                size = 108.dp,
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    ScanCountTile("HEALTHY", result.healthyCount, NeonEmerald, Modifier.weight(1f))
-                                    ScanCountTile("WARNING", result.warningCount, HighAmber, Modifier.weight(1f))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    ScanCountTile("CRITICAL", result.criticalCount, CriticalCrimson, Modifier.weight(1f))
-                                    ScanCountTile("UNABLE", result.unableToInspectCount, InspectSlate, Modifier.weight(1f))
-                                }
-                            }
-                        }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Consent-gated Cloud Backup action
-                        if (isSignedIn) {
-                            OutlinedButton(
-                                onClick = onSaveSummaryToCloud,
-                                enabled = !uiState.isUploadingCloudBackup,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("save_scan_cloud_button"),
-                                border = BorderStroke(1.dp, ElectricBlueBright.copy(alpha = 0.55f)),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudUpload,
-                                    contentDescription = null,
-                                    tint = ElectricBlueBright,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (uiState.isUploadingCloudBackup) "SAVING TO CLOUD..." else "SAVE SUMMARY TO FIREBASE CLOUD",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ElectricBlueBright,
-                                )
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = onOpenToolsCloudSignIn,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("prompt_cloud_signin_button"),
-                                border = BorderStroke(1.dp, TacticalOutline),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudUpload,
-                                    contentDescription = null,
-                                    tint = MutedSteel,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "OPTIONAL: SIGN IN TO BACK UP REPORTS TO CLOUD",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MutedSteel,
-                                )
-                            }
-                        }
+                val progress = uiState.scanProgress
+                if (uiState.isScanning && progress != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    HorizontalDivider(color = LocalNexusColors.current.hairline)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = progress.currentModule.label.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "${(progress.progressFraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                }
-
-                // Detected Games Card (if any detected)
-                if (result.installedGames.isNotEmpty()) {
-                    item {
-                        NexusCard(borderColor = NexusPurple.copy(alpha = 0.45f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.SportsEsports,
-                                    contentDescription = null,
-                                    tint = NexusPurpleSoft,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "INSTALLED GAMES DETECTED (${result.installedGames.size})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = IceWhite,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                result.installedGames.forEach { game ->
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = DeepGraphite,
-                                        border = BorderStroke(1.dp, NexusPurple.copy(alpha = 0.45f)),
-                                    ) {
-                                        Text(
-                                            text = "${game.displayName} (${game.versionName})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = IceWhite,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Module & Status Filter Chips
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilterChip(
-                                selected = selectedModule == null,
-                                onClick = { selectedModule = null },
-                                label = { Text("All Modules", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricBlue.copy(alpha = 0.25f),
-                                    selectedLabelColor = ElectricBlueBright,
-                                ),
-                            )
-                            ScanModuleType.entries.forEach { mod ->
-                                FilterChip(
-                                    selected = selectedModule == mod,
-                                    onClick = { selectedModule = if (selectedModule == mod) null else mod },
-                                    label = { Text(mod.shortLabel, style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ElectricBlue.copy(alpha = 0.25f),
-                                        selectedLabelColor = ElectricBlueBright,
-                                    ),
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            DiagnosticStatus.entries.forEach { status ->
-                                val c = diagnosticStatusColor(status)
-                                FilterChip(
-                                    selected = selectedStatus == status,
-                                    onClick = { selectedStatus = if (selectedStatus == status) null else status },
-                                    label = { Text(status.label, style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = c.copy(alpha = 0.2f),
-                                        selectedLabelColor = c,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Categorized Findings List
-                items(filteredFindings, key = { it.id }) { finding ->
-                    DiagnosticFindingCard(
-                        finding = finding,
-                        onLaunchRepair = { onLaunchRepairForFinding(finding) },
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MinimalProgressBar(fraction = progress.progressFraction)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = progress.logLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
+
+        // User-Selected Game Diagnostics (Zero Hardcoded Games)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(
+                    title = "Game Diagnostics",
+                    trailing = "${uiState.installedGames.size} DETECTED",
+                )
+                MinimalCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SportsEsports,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Select Installed Game",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        IconButton(
+                            onClick = onRefreshInstalledGames,
+                            modifier = Modifier.testTag("refresh_games_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Refresh installed games list",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Games are never pre-added automatically. Select any installed game detected by Android to inspect thermal, RAM, network stability, and compatibility without touching game files or anti-cheat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (uiState.installedGames.isEmpty()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, LocalNexusColors.current.hairline),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "No installed games tagged CATEGORY_GAME were found on this device. Device-level thermal, RAM, and network gaming checks remain available.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FilterChip(
+                                selected = uiState.selectedGamePackage == null,
+                                onClick = { onSelectInstalledGame(null) },
+                                label = { Text("Device Only", style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                            )
+                            uiState.installedGames.forEach { game ->
+                                FilterChip(
+                                    selected = uiState.selectedGamePackage == game.packageName,
+                                    onClick = { onSelectInstalledGame(game.packageName) },
+                                    label = {
+                                        Text(
+                                            text = "${game.displayName} (v${game.versionName})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { onRunModuleScan(ScanModuleType.GAMING) },
+                        enabled = !uiState.isScanning,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("run_game_diagnostics_button"),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text(
+                            text = if (uiState.selectedGamePackage != null) {
+                                "Run Selected Game Diagnostics"
+                            } else {
+                                "Run Device Gaming Diagnostics"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Evidence Findings Filters & List
+        if (scan != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(
+                        title = "Diagnostic Evidence",
+                        trailing = "${filteredFindings.size} / ${scan.findings.size}",
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedStatusFilter == null,
+                            onClick = { selectedStatusFilter = null },
+                            label = { Text("All (${scan.findings.size})", style = MaterialTheme.typography.labelSmall) },
+                        )
+                        DiagnosticStatus.entries.forEach { status ->
+                            val count = scan.findings.count { it.status == status }
+                            FilterChip(
+                                selected = selectedStatusFilter == status,
+                                onClick = {
+                                    selectedStatusFilter = if (selectedStatusFilter == status) null else status
+                                },
+                                label = { Text("${status.label} ($count)", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ScanModuleType.entries.forEach { mod ->
+                            FilterChip(
+                                selected = selectedModuleFilter == mod,
+                                onClick = {
+                                    selectedModuleFilter = if (selectedModuleFilter == mod) null else mod
+                                },
+                                label = { Text(mod.shortLabel, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(filteredFindings, key = { it.id }) { finding ->
+                MinimalFindingCard(
+                    finding = finding,
+                    onRepairClick = { onRepairFinding(finding) },
+                )
+            }
+        } else if (!uiState.isScanning) {
+            item {
+                MinimalCard {
+                    Text(
+                        text = "No scan results yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Trigger a full scan or any individual module above. Every result displays real measured evidence directly from Android APIs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
 @Composable
-fun DiagnosticFindingCard(
+private fun MinimalFindingCard(
     finding: DiagnosticFinding,
-    onLaunchRepair: () -> Unit,
+    onRepairClick: () -> Unit,
 ) {
-    val statusColor = diagnosticStatusColor(finding.status)
-    NexusCard(
-        borderColor = statusColor.copy(alpha = 0.45f),
-    ) {
+    val semantic = LocalNexusColors.current
+    MinimalCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${finding.module.shortLabel.uppercase()} • ${finding.category.label.uppercase()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ElectricBlueBright,
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = finding.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = IceWhite,
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            DiagnosticStatusBadge(status = finding.status)
+            MonospaceBadge(text = finding.module.shortLabel.uppercase())
+            StatusPill(status = finding.status)
         }
-
         Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = finding.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = finding.technicalExplanation,
             style = MaterialTheme.typography.bodySmall,
-            color = IceWhite.copy(alpha = 0.9f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = DeepGraphite.copy(alpha = 0.72f),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, semantic.hairline),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(
+            Text(
+                text = finding.evidence,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("EVIDENCE: ${finding.evidence}", style = MaterialTheme.typography.labelSmall, color = ElectricBlueBright)
-                Text("CAUSE: ${finding.possibleCause}", style = MaterialTheme.typography.bodySmall, color = MutedSteel)
-                Text("RECOMMENDED FIX: ${finding.recommendedFix}", style = MaterialTheme.typography.bodySmall, color = NeonEmerald)
-            }
+            )
         }
-
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Recommendation: ${finding.recommendedFix}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         if (finding.requiresAdvancedPermission && !finding.advancedPermissionNote.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = null,
-                    tint = HighAmber,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = finding.advancedPermissionNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = HighAmber,
-                )
-            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Permission required: ${finding.advancedPermissionNote}",
+                style = MaterialTheme.typography.labelSmall,
+                color = semantic.warning,
+            )
         }
-
-        // Fix Button ONLY when a genuine implementation exists
-        if (!finding.repairActionId.isNullOrBlank() && !finding.repairButtonLabel.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Button(
-                onClick = onLaunchRepair,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricBlue,
-                    contentColor = IceWhite,
-                ),
+        if (finding.repairActionId != null && !finding.repairButtonLabel.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onRepairClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("repair_action_${finding.id}"),
+                    .height(48.dp)
+                    .testTag("finding_repair_${finding.id}"),
+                shape = MaterialTheme.shapes.small,
             ) {
-                Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = finding.repairButtonLabel.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
+                    text = finding.repairButtonLabel,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun ScanCountTile(
-    label: String,
-    count: Int,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = DeepGraphite.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("$count", style = MaterialTheme.typography.titleLarge, color = color)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MutedSteel)
         }
     }
 }

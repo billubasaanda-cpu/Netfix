@@ -8,13 +8,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val OrbitronFontFamily = FontFamily(
-    Font(R.font.orbitron, FontWeight.Normal),
-    Font(R.font.orbitron, FontWeight.Medium),
-    Font(R.font.orbitron, FontWeight.SemiBold),
-    Font(R.font.orbitron, FontWeight.Bold),
-)
-
 val SpaceGroteskFontFamily = FontFamily(
     Font(R.font.space_grotesk, FontWeight.Normal),
     Font(R.font.space_grotesk, FontWeight.Medium),
@@ -29,59 +22,60 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
-val NetfixTypography = Typography(
+val NexusTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = OrbitronFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = JetBrainsMonoFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 40.sp,
         lineHeight = 46.sp,
-        letterSpacing = 1.sp,
+        letterSpacing = (-1.0).sp,
     ),
     displayMedium = TextStyle(
-        fontFamily = OrbitronFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = JetBrainsMonoFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 30.sp,
         lineHeight = 36.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = (-0.5).sp,
     ),
     headlineLarge = TextStyle(
-        fontFamily = OrbitronFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = SpaceGroteskFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = 0.6.sp,
+        letterSpacing = (-0.4).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = OrbitronFontFamily,
+        fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
+        fontSize = 20.sp,
         lineHeight = 26.sp,
-        letterSpacing = 0.5.sp,
+        letterSpacing = (-0.2).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
+        letterSpacing = (-0.1).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
-        lineHeight = 21.sp,
+        lineHeight = 20.sp,
     ),
     titleSmall = TextStyle(
-        fontFamily = OrbitronFontFamily,
+        fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontSize = 11.sp,
         lineHeight = 16.sp,
-        letterSpacing = 1.sp,
+        letterSpacing = 0.8.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
@@ -99,25 +93,25 @@ val NetfixTypography = Typography(
         fontFamily = SpaceGroteskFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 17.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = OrbitronFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = SpaceGroteskFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.9.sp,
+        letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.3.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Normal,
         fontSize = 10.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.4.sp,
