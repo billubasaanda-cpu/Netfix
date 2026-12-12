@@ -1,4 +1,4 @@
-name: Build Netfix AI APK
+name: Build Nexus OS APK
 
 on:
   push:
@@ -10,10 +10,14 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -21,17 +25,31 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Accept Android SDK Licenses and Install Platform 36.1
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER=$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platforms;android-36.1" "platform-tools" >/dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found under $SDK_ROOT; relying on preinstalled SDK."
+          fi
+
       - name: Prepare CI debug keystore
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              keytool -genkeypair -v -keystore debug.keystore \
-                -alias androiddebugkey -storepass android -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+              if ! tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore; then
+                rm -f debug.keystore
+              fi
             fi
+          fi
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -alias androiddebugkey -storepass android -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Set up Gradle
@@ -40,24 +58,39 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: |
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            --stacktrace
 
-      - name: Upload Netfix AI APK Artifact
+      - name: Prepare APK Output
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk NexusOS-debug.apk
+          ls -lh NexusOS-debug.apk
+
+      - name: Upload Nexus OS APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetfixAI-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: NexusOS-debug-apk
+          path: NexusOS-debug.apk
           if-no-files-found: error
 
       - name: Publish Direct APK to GitHub Releases
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk NetfixAI-debug.apk
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk NetfixAI-debug.apk --clobber
+            gh release upload latest-apk NexusOS-debug.apk --clobber
+            gh release edit latest-apk --title "Nexus OS APK (Latest)" --latest
           else
-            gh release create latest-apk NetfixAI-debug.apk \
-              --title "Netfix AI APK (Latest)" \
-              --notes "Direct installable Android APK for Netfix AI (no ZIP needed)."
+            gh release create latest-apk NexusOS-debug.apk \
+              --target "${{ github.sha }}" \
+              --latest \
+              --title "Nexus OS APK (Latest)" \
+              --notes "Direct installable Android APK for Nexus OS (no ZIP needed)."
           fi
+          echo "### Nexus OS APK Ready" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Direct Release Download: https://github.com/${{ github.repository }}/releases/tag/latest-apk" >> "$GITHUB_STEP_SUMMARY"
