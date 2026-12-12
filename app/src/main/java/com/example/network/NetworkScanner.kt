@@ -72,6 +72,25 @@ class NetworkScanner(
         httpClient = buildHttpClient()
     }
 
+    fun resetHttpConnectionPools() = rebuildHttpClient()
+
+    suspend fun measureQuickPingMs(host: String, port: Int, timeoutMs: Int = 2200): Int? =
+        withContext(Dispatchers.IO) {
+            val socket = Socket()
+            try {
+                val start = SystemClock.elapsedRealtime()
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+                (SystemClock.elapsedRealtime() - start).toInt().coerceAtLeast(1)
+            } catch (_: Exception) {
+                null
+            } finally {
+                try {
+                    socket.close()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
     private fun buildHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(3500, TimeUnit.MILLISECONDS)

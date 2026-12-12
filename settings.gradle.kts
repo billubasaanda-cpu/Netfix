@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Netfix AI"
+rootProject.name = "Nexus OS"
 
 include(":app")

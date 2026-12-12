@@ -1,6 +1,6 @@
 {
-  "name": "Netfix AI",
-  "description": "Automatic Android network scanner, gaming latency optimizer, and verified repair system with optional Gemini AI diagnostics.",
+  "name": "Nexus OS",
+  "description": "Universal Android system diagnostics, custom ROM configuration inspector, safe repair engine, and network/gaming utility.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

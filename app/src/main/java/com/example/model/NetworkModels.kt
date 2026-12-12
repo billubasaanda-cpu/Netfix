@@ -287,6 +287,12 @@ enum class SystemSettingsTarget {
     DATA_USAGE,
     USAGE_ACCESS,
     APP_DETAILS,
+    DEVELOPER_OPTIONS,
+    STORAGE_SETTINGS,
+    BATTERY_SETTINGS,
+    VPN_SETTINGS,
+    SECURITY_SETTINGS,
+    DEVICE_INFO,
 }
 
 data class SettingsConfirmationRequest(

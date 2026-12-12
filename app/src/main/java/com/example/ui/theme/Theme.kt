@@ -11,27 +11,27 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-private val NetfixAmoledColorScheme = darkColorScheme(
-    primary = ElectricCyan,
+private val NexusAmoledColorScheme = darkColorScheme(
+    primary = ElectricBlueBright,
     onPrimary = AmoledBlack,
-    primaryContainer = ElectricCyanContainer,
-    onPrimaryContainer = ElectricCyan,
-    secondary = NeonEmerald,
+    primaryContainer = ElectricBlueContainer,
+    onPrimaryContainer = ElectricBlueBright,
+    secondary = NexusPurpleSoft,
     onSecondary = AmoledBlack,
-    secondaryContainer = NeonEmeraldContainer,
-    onSecondaryContainer = NeonEmerald,
-    tertiary = LowSky,
+    secondaryContainer = NexusPurpleContainer,
+    onSecondaryContainer = NexusPurpleSoft,
+    tertiary = NeonEmerald,
     onTertiary = AmoledBlack,
-    tertiaryContainer = LowSkyContainer,
-    onTertiaryContainer = LowSky,
+    tertiaryContainer = NeonEmeraldContainer,
+    onTertiaryContainer = NeonEmerald,
     background = AmoledBlack,
     onBackground = IceWhite,
-    surface = ObsidianSurface,
+    surface = DeepNavy,
     onSurface = IceWhite,
     surfaceVariant = DeepGraphite,
     onSurfaceVariant = MutedSteel,
     surfaceContainerLowest = AmoledBlack,
-    surfaceContainerLow = ObsidianSurface,
+    surfaceContainerLow = DeepNavy,
     surfaceContainer = ObsidianCard,
     surfaceContainerHigh = DeepGraphite,
     surfaceContainerHighest = DeepGraphite.copy(alpha = 0.95f),
@@ -43,7 +43,7 @@ private val NetfixAmoledColorScheme = darkColorScheme(
     onErrorContainer = CriticalCrimson,
 )
 
-val NetfixShapes = Shapes(
+val NexusShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
@@ -52,7 +52,7 @@ val NetfixShapes = Shapes(
 )
 
 @Composable
-fun NetfixTheme(
+fun NexusTheme(
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
@@ -66,9 +66,14 @@ fun NetfixTheme(
     }
 
     MaterialTheme(
-        colorScheme = NetfixAmoledColorScheme,
+        colorScheme = NexusAmoledColorScheme,
         typography = NetfixTypography,
-        shapes = NetfixShapes,
+        shapes = NexusShapes,
         content = content,
     )
 }
+
+@Composable
+fun NetfixTheme(
+    content: @Composable () -> Unit,
+) = NexusTheme(content)

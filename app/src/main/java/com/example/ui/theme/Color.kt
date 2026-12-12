@@ -2,32 +2,43 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Pure AMOLED Black & Tactical Dark Surfaces
+// NEXUS OS — Pure AMOLED Black & Deep Navy Surfaces
 val AmoledBlack = Color(0xFF000000)
-val ObsidianSurface = Color(0xFF0A0F16)
-val ObsidianCard = Color(0xFF0D141D)
-val DeepGraphite = Color(0xFF131D2A)
-val TacticalOutline = Color(0xFF1E2D3E)
-val TacticalOutlineBright = Color(0xFF2B4158)
+val DeepNavy = Color(0xFF050A18)
+val ObsidianSurface = Color(0xFF060C1C)
+val ObsidianCard = Color(0xFF0B1328)
+val DeepGraphite = Color(0xFF121D38)
+val TacticalOutline = Color(0xFF1C2C52)
+val TacticalOutlineBright = Color(0xFF2B437A)
 
-// Electric Cyan & Neon Emerald Gaming Accents
-val ElectricCyan = Color(0xFF00E5FF)
-val ElectricCyanDim = Color(0xFF0091A8)
-val ElectricCyanContainer = Color(0xFF002B36)
+// NEXUS OS — Electric Blue & Subtle Purple Core Accents
+val ElectricBlue = Color(0xFF2979FF)
+val ElectricBlueBright = Color(0xFF38BDF8)
+val ElectricBlueContainer = Color(0xFF0B2354)
+val NexusPurple = Color(0xFF7C4DFF)
+val NexusPurpleSoft = Color(0xFFA78BFA)
+val NexusPurpleContainer = Color(0xFF23154B)
+
+// Retained aliases mapped to Nexus OS palette for seamless component compatibility
+val ElectricCyan = ElectricBlueBright
+val ElectricCyanDim = ElectricBlue
+val ElectricCyanContainer = ElectricBlueContainer
 val NeonEmerald = Color(0xFF00E676)
-val NeonEmeraldContainer = Color(0xFF00331A)
+val NeonEmeraldContainer = Color(0xFF03301D)
 
-// Issue Severity Spectrum
-val CriticalCrimson = Color(0xFFFF2E4D)
-val CriticalCrimsonContainer = Color(0xFF3A0B14)
-val HighAmber = Color(0xFFFF9100)
-val HighAmberContainer = Color(0xFF382000)
-val MediumGold = Color(0xFFFFD600)
-val MediumGoldContainer = Color(0xFF332B00)
-val LowSky = Color(0xFF40C4FF)
-val LowSkyContainer = Color(0xFF092A3A)
+// Diagnostic Status & Severity Spectrum
+val CriticalCrimson = Color(0xFFFF3D57)
+val CriticalCrimsonContainer = Color(0xFF3A0C18)
+val HighAmber = Color(0xFFFFB300)
+val HighAmberContainer = Color(0xFF382600)
+val MediumGold = Color(0xFFFFD54F)
+val MediumGoldContainer = Color(0xFF332A05)
+val LowSky = Color(0xFF60A5FA)
+val LowSkyContainer = Color(0xFF0B254A)
+val InspectSlate = Color(0xFF78909C)
+val InspectSlateContainer = Color(0xFF1B2632)
 
 // Typography Ink Tokens
-val IceWhite = Color(0xFFF4F8FB)
-val MutedSteel = Color(0xFF8EA2B8)
-val DimSlate = Color(0xFF5D7288)
+val IceWhite = Color(0xFFF3F6FC)
+val MutedSteel = Color(0xFF94A3C4)
+val DimSlate = Color(0xFF647499)

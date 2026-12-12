@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_netfix_logo_1797082284896"
+        android:drawable="@drawable/nexus_os_launcher_icon_1797086722666"
         android:gravity="center" />
 </layer-list>

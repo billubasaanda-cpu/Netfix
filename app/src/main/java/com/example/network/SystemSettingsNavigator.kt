@@ -85,6 +85,40 @@ object SystemSettingsNavigator {
                 }
                 add(Intent(Settings.ACTION_SETTINGS))
             }
+
+            SystemSettingsTarget.DEVELOPER_OPTIONS -> listOf(
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
+
+            SystemSettingsTarget.STORAGE_SETTINGS -> listOf(
+                Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+                Intent(Settings.ACTION_MEMORY_CARD_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
+
+            SystemSettingsTarget.BATTERY_SETTINGS -> listOf(
+                Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+                Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
+
+            SystemSettingsTarget.VPN_SETTINGS -> listOf(
+                Intent(Settings.ACTION_VPN_SETTINGS),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
+
+            SystemSettingsTarget.SECURITY_SETTINGS -> listOf(
+                Intent(Settings.ACTION_SECURITY_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
+
+            SystemSettingsTarget.DEVICE_INFO -> listOf(
+                Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
         }
 
         val pm = context.packageManager
