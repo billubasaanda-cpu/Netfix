@@ -32,7 +32,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Radar
@@ -49,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,10 +90,12 @@ import com.example.viewmodel.NetfixUiState
 fun HomeScreen(
     uiState: NetfixUiState,
     historyCount: Int,
+    userDisplayLabel: String,
     onSelectGame: (GameProfile) -> Unit,
     onScanNow: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onSignOut: () -> Unit,
 ) {
     val live = uiState.liveStatus
 
@@ -199,7 +204,64 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Cloud Sync Account Strip
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = DeepGraphite.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, TacticalOutline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                tint = NeonEmerald,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Cloud Synced • $userDisplayLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IceWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("sign_out_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = stringResource(R.string.cd_sign_out),
+                                tint = MutedSteel,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.action_sign_out),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedSteel,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Active Game Profile Selector
                 Column(modifier = Modifier.fillMaxWidth()) {

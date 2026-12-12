@@ -15,4 +15,6 @@
     <string name="cd_back">Navigate back</string>
     <string name="cd_rescan">Run scan again</string>
     <string name="cd_delete_report">Delete report</string>
+    <string name="cd_sign_out">Sign out</string>
+    <string name="action_sign_out">SIGN OUT</string>
 </resources>

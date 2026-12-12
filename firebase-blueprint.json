@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's Netfix AI gaming profile and sync metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document path owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In (1 to 80 characters)."
+        },
+        "preferredGame": {
+          "type": "string",
+          "enum": ["bgmi", "minecraft", "valorant", "general"],
+          "description": "Default selected game profile for diagnostics."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation; immutable thereafter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation and updates."
+        }
+      },
+      "required": ["userId", "displayName", "preferredGame", "createdAt", "updatedAt"]
+    },
+    "CloudScanReport": {
+      "title": "CloudScanReport",
+      "description": "Persisted network scan and before/after repair diagnostic report scoped to a signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID matching the parent user path."
+        },
+        "gameProfileId": {
+          "type": "string",
+          "enum": ["bgmi", "minecraft", "valorant", "general"],
+          "description": "Game profile identifier targeted during the scan."
+        },
+        "gameDisplayName": {
+          "type": "string",
+          "description": "Human-readable game profile label (1 to 40 characters)."
+        },
+        "transportLabel": {
+          "type": "string",
+          "description": "Active network transport label such as Wi-Fi, 5G NR, or 4G LTE (1 to 60 characters)."
+        },
+        "repairCompleted": {
+          "type": "boolean",
+          "description": "True if full automated repair and post-repair verification ran; false for scan-only record."
+        },
+        "beforeHealthScore": {
+          "type": "integer",
+          "description": "Network health score percentage before repair (0 to 100)."
+        },
+        "afterHealthScore": {
+          "type": "integer",
+          "description": "Network health score percentage after scan/repair (0 to 100)."
+        },
+        "beforePingMs": {
+          "type": "integer",
+          "description": "Optional pre-repair average ping in milliseconds (0 to 60000)."
+        },
+        "afterPingMs": {
+          "type": "integer",
+          "description": "Optional post-repair average ping in milliseconds (0 to 60000)."
+        },
+        "beforeJitterMs": {
+          "type": "integer",
+          "description": "Optional pre-repair jitter in milliseconds (0 to 60000)."
+        },
+        "afterJitterMs": {
+          "type": "integer",
+          "description": "Optional post-repair jitter in milliseconds (0 to 60000)."
+        },
+        "beforePacketLoss": {
+          "type": "integer",
+          "description": "Pre-repair packet loss percentage (0 to 100)."
+        },
+        "afterPacketLoss": {
+          "type": "integer",
+          "description": "Post-repair packet loss percentage (0 to 100)."
+        },
+        "beforeDnsMs": {
+          "type": "integer",
+          "description": "Optional pre-repair DNS resolution latency in milliseconds (0 to 60000)."
+        },
+        "afterDnsMs": {
+          "type": "integer",
+          "description": "Optional post-repair DNS resolution latency in milliseconds (0 to 60000)."
+        },
+        "totalIssuesDetected": {
+          "type": "integer",
+          "description": "Total count of detected network issues (0 to 50)."
+        },
+        "fixedCount": {
+          "type": "integer",
+          "description": "Number of issues verified fixed (0 to 50)."
+        },
+        "partialCount": {
+          "type": "integer",
+          "description": "Number of issues partially fixed (0 to 50)."
+        },
+        "manualCount": {
+          "type": "integer",
+          "description": "Number of issues requiring manual action (0 to 50)."
+        },
+        "cannotFixCount": {
+          "type": "integer",
+          "description": "Number of issues that cannot be fixed by the app (0 to 50)."
+        },
+        "summaryNote": {
+          "type": "string",
+          "description": "Concise human-readable diagnostic or repair outcome summary (0 to 400 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp(); immutable."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "gameProfileId",
+        "gameDisplayName",
+        "transportLabel",
+        "repairCompleted",
+        "beforeHealthScore",
+        "afterHealthScore",
+        "beforePacketLoss",
+        "afterPacketLoss",
+        "totalIssuesDetected",
+        "fixedCount",
+        "partialCount",
+        "manualCount",
+        "cannotFixCount",
+        "summaryNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Per-user profile and preferred gaming diagnostic settings, strictly isolated to owner."
+    },
+    "/users/{userId}/scan_reports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/CloudScanReport"
+      },
+      "description": "Per-user cloud-synced network diagnostic scans and verified repair reports."
+    }
+  }
+}

@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,7 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.ScanReportEntity
+import com.example.data.CloudHistoryUiState
 import com.example.model.RepairReport
 import com.example.ui.components.HealthGaugeArc
 import com.example.ui.components.StatusPill
@@ -419,12 +423,13 @@ private fun ComparisonRow(
 
 @Composable
 fun HistoryScreen(
-    reports: List<ScanReportEntity>,
+    historyUiState: CloudHistoryUiState,
     onBack: () -> Unit,
-    onDeleteReport: (Long) -> Unit,
+    onDeleteReport: (String) -> Unit,
     onClearAll: () -> Unit,
 ) {
     val dateFormat = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault())
+    val loadedReports = (historyUiState as? CloudHistoryUiState.Success)?.reports.orEmpty()
 
     Scaffold(
         containerColor = AmoledBlack,
@@ -464,19 +469,19 @@ fun HistoryScreen(
                         }
                         Column {
                             Text(
-                                text = "LOCAL SCAN HISTORY",
+                                text = "CLOUD SCAN HISTORY",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = IceWhite,
                             )
                             Text(
-                                text = "Stored offline on-device (Room)",
+                                text = "Synced privately with Firebase Firestore",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ElectricCyan,
                             )
                         }
                     }
 
-                    if (reports.isNotEmpty()) {
+                    if (loadedReports.isNotEmpty()) {
                         TextButton(
                             onClick = onClearAll,
                             modifier = Modifier.testTag("clear_history_button"),
@@ -486,95 +491,150 @@ fun HistoryScreen(
                     }
                 }
 
-                if (reports.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.History,
-                            contentDescription = null,
-                            tint = MutedSteel,
-                            modifier = Modifier.size(48.dp),
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "No Saved Diagnostics Yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = IceWhite,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Run SCAN NOW from the Home screen to log real network telemetry and before/after repair reports offline.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MutedSteel,
-                            textAlign = TextAlign.Center,
-                        )
+                when (historyUiState) {
+                    CloudHistoryUiState.Loading -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(
+                                color = ElectricCyan,
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "Syncing cloud history...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MutedSteel,
+                            )
+                        }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding(),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(reports, key = { it.id }) { item ->
-                            TacticalCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                borderColor = healthColor(item.afterHealthScore).copy(alpha = 0.45f),
+
+                    is CloudHistoryUiState.Error -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudOff,
+                                contentDescription = null,
+                                tint = CriticalCrimson,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Cloud Sync Unavailable",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = IceWhite,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = historyUiState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MutedSteel,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+
+                    is CloudHistoryUiState.Success -> {
+                        if (historyUiState.reports.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                Icon(
+                                    imageVector = Icons.Filled.History,
+                                    contentDescription = null,
+                                    tint = MutedSteel,
+                                    modifier = Modifier.size(48.dp),
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = "No Cloud Diagnostics Yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = IceWhite,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Run SCAN NOW from the Home screen to log real network telemetry and before/after repair reports to your Firebase account.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MutedSteel,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .navigationBarsPadding(),
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(historyUiState.reports, key = { it.id }) { item ->
+                                    TacticalCard(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        borderColor = healthColor(item.afterHealthScore.toInt()).copy(alpha = 0.45f),
                                     ) {
-                                        StatusPill(
-                                            text = if (item.isRepairCompleted) "REPAIRED" else "SCAN",
-                                            color = if (item.isRepairCompleted) NeonEmerald else ElectricCyan,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                StatusPill(
+                                                    text = if (item.repairCompleted) "REPAIRED" else "SCAN",
+                                                    color = if (item.repairCompleted) NeonEmerald else ElectricCyan,
+                                                )
+                                                Text(
+                                                    text = "${item.gameDisplayName} • ${dateFormat.format(Date(item.displayTimestampMs()))}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MutedSteel,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onDeleteReport(item.id) },
+                                                modifier = Modifier.minimumInteractiveComponentSize(),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Delete,
+                                                    contentDescription = stringResource(R.string.cd_delete_report),
+                                                    tint = MutedSteel,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(
-                                            text = "${item.gameDisplayName} • ${dateFormat.format(Date(item.timestampMs))}",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = if (item.repairCompleted) {
+                                                "Health ${item.beforeHealthScore}% → ${item.afterHealthScore}%  |  Ping ${item.beforePingMs ?: "--"}ms → ${item.afterPingMs ?: "--"}ms"
+                                            } else {
+                                                "Health ${item.afterHealthScore}%  |  Ping ${item.afterPingMs ?: "--"}ms  |  Loss ${item.afterPacketLoss}%"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = IceWhite,
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "${item.transportLabel} • ${item.summaryNote}",
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = MutedSteel,
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { onDeleteReport(item.id) },
-                                        modifier = Modifier.minimumInteractiveComponentSize(),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Delete,
-                                            contentDescription = stringResource(R.string.cd_delete_report),
-                                            tint = MutedSteel,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
                                 }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = if (item.isRepairCompleted) {
-                                        "Health ${item.beforeHealthScore}% → ${item.afterHealthScore}%  |  Ping ${item.beforePingMs ?: "--"}ms → ${item.afterPingMs ?: "--"}ms"
-                                    } else {
-                                        "Health ${item.afterHealthScore}%  |  Ping ${item.afterPingMs ?: "--"}ms  |  Loss ${item.afterPacketLoss}%"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = IceWhite,
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "${item.transportLabel} • ${item.summaryNote}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MutedSteel,
-                                )
                             }
                         }
                     }
@@ -587,10 +647,12 @@ fun HistoryScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PermissionsAndCompatibilitySheet(
+    userDisplayLabel: String,
     hasPhoneStatePermission: Boolean,
     hasUsageStatsPermission: Boolean,
     onRequestPhoneState: () -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
+    onSignOut: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -616,10 +678,69 @@ fun PermissionsAndCompatibilitySheet(
                     tint = ElectricCyan,
                 )
                 Text(
-                    text = "OPTIONAL DIAGNOSTIC PERMISSIONS",
+                    text = "ACCOUNT & DIAGNOSTIC PERMISSIONS",
                     style = MaterialTheme.typography.titleSmall,
                     color = IceWhite,
                 )
+            }
+
+            // Firebase Cloud Account Card
+            TacticalCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = NeonEmerald.copy(alpha = 0.5f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CloudDone,
+                            contentDescription = null,
+                            tint = NeonEmerald,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                            Text(
+                                text = userDisplayLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = IceWhite,
+                            )
+                            Text(
+                                text = "Firebase Cloud Sync active",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedSteel,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onSignOut()
+                        },
+                        border = BorderStroke(1.dp, CriticalCrimson.copy(alpha = 0.65f)),
+                        modifier = Modifier.testTag("sheet_sign_out_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = stringResource(R.string.cd_sign_out),
+                            tint = CriticalCrimson,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_sign_out),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CriticalCrimson,
+                        )
+                    }
+                }
             }
 
             Text(

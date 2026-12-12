@@ -309,7 +309,7 @@ data class RepairStepState(
 )
 
 data class RepairReport(
-    val reportId: Long = 0L,
+    val reportId: String = "",
     val timestampMs: Long,
     val gameProfile: GameProfile,
     val beforeSnapshot: NetworkScanSnapshot,

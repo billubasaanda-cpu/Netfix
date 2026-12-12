@@ -1,14 +1,13 @@
 package com.example.viewmodel
 
-import android.app.Application
 import android.content.Context
 import android.util.Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.NetfixAiAdvisor
-import com.example.data.NetfixDatabase
-import com.example.data.ScanHistoryRepository
-import com.example.data.ScanReportEntity
+import com.example.data.CloudHistoryRepository
+import com.example.data.CloudHistoryUiState
+import com.example.data.CloudScanReport
 import com.example.model.AiBriefState
 import com.example.model.DetectedIssue
 import com.example.model.GameProfile
@@ -24,6 +23,7 @@ import com.example.network.NetworkMonitor
 import com.example.network.NetworkScanner
 import com.example.network.RepairEngine
 import com.example.network.SystemSettingsNavigator
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -62,25 +64,41 @@ data class NetfixUiState(
     val snackbarMessage: String? = null,
 )
 
-class NetfixViewModel(application: Application) : AndroidViewModel(application) {
+class NetfixViewModel(
+    private val appContext: Context,
+    private val cloudRepository: CloudHistoryRepository,
+    private val currentUserId: String,
+    private val userDisplayName: String,
+) : ViewModel() {
 
-    private val appContext = application.applicationContext
     private val networkMonitor = NetworkMonitor(appContext)
     private val scanner = NetworkScanner(appContext, networkMonitor)
     private val repairEngine = RepairEngine(appContext, scanner)
     private val aiAdvisor = NetfixAiAdvisor()
-    private val historyRepository = ScanHistoryRepository(
-        NetfixDatabase.getInstance(appContext).scanReportDao(),
-    )
 
     private val _uiState = MutableStateFlow(NetfixUiState())
     val uiState: StateFlow<NetfixUiState> = _uiState.asStateFlow()
 
-    val historyReports: StateFlow<List<ScanReportEntity>> = historyRepository.recentReports
+    val historyUiState: StateFlow<CloudHistoryUiState> = cloudRepository
+        .observeReports(currentUserId)
+        .map<List<CloudScanReport>, CloudHistoryUiState> { CloudHistoryUiState.Success(it) }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            emit(
+                CloudHistoryUiState.Error(
+                    firestoreError?.localizedMessage
+                        ?: error.localizedMessage
+                        ?: "Unable to load cloud scan history.",
+                ),
+            )
+        }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList(),
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = CloudHistoryUiState.Loading,
         )
 
     private var scanJob: Job? = null
@@ -88,6 +106,7 @@ class NetfixViewModel(application: Application) : AndroidViewModel(application) 
     private var repairJob: Job? = null
     private var heartbeatJob: Job? = null
     private var pendingUserDecision: CompletableDeferred<Boolean>? = null
+    private var hasUserSelectedGameLocally = false
 
     init {
         networkMonitor.startMonitoring()
@@ -98,6 +117,37 @@ class NetfixViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(liveStatus = live) }
             }
         }
+
+        // Provision/verify authenticated user's cloud profile and restore preferred game
+        viewModelScope.launch {
+            cloudRepository.ensureUserProfile(
+                userId = currentUserId,
+                displayName = userDisplayName,
+                preferredGame = _uiState.value.activeGame,
+            ).onFailure { error ->
+                Log.w(TAG, "Unable to ensure cloud user profile: ${error.localizedMessage}")
+            }
+        }
+
+        viewModelScope.launch {
+            cloudRepository.observeUserProfile(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Unable to observe cloud user profile: ${error.localizedMessage}")
+                }
+                .collect { profile ->
+                    if (profile != null && !hasUserSelectedGameLocally && !_uiState.value.isScanning && !_uiState.value.isRepairing) {
+                        val cloudGame = GameProfile.fromId(profile.preferredGame)
+                        if (_uiState.value.activeGame != cloudGame) {
+                            _uiState.update { it.copy(activeGame = cloudGame) }
+                        }
+                    }
+                }
+        }
+
         startLiveHeartbeatLoop()
     }
 
@@ -113,11 +163,18 @@ class NetfixViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectGame(profile: GameProfile) {
         if (_uiState.value.activeGame == profile) return
+        hasUserSelectedGameLocally = true
         _uiState.update { it.copy(activeGame = profile) }
         viewModelScope.launch {
             if (!_uiState.value.isScanning && !_uiState.value.isRepairing) {
                 networkMonitor.sampleLiveHeartbeatPing(profile)
             }
+        }
+        viewModelScope.launch {
+            cloudRepository.updatePreferredGame(currentUserId, profile)
+                .onFailure { error ->
+                    Log.w(TAG, "Failed to sync preferred game to cloud: ${error.localizedMessage}")
+                }
         }
     }
 
@@ -163,13 +220,17 @@ class NetfixViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
 
-                // Persist initial scan snapshot offline in Room
+                // Persist scan snapshot to authenticated user's Firestore history
                 launch {
-                    try {
-                        historyRepository.saveScanSnapshot(snapshot, issues, null)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to persist scan snapshot", e)
-                    }
+                    cloudRepository.saveScanSnapshot(currentUserId, snapshot, issues, null)
+                        .onFailure { error ->
+                            Log.e(TAG, "Failed to persist scan snapshot to Firestore", error)
+                            _uiState.update {
+                                it.copy(
+                                    snackbarMessage = "Cloud sync failed: ${error.localizedMessage ?: "Check connection"}",
+                                )
+                            }
+                        }
                 }
 
                 // Launch optional Gemini AI summary if internet is validated
@@ -371,12 +432,16 @@ class NetfixViewModel(application: Application) : AndroidViewModel(application) 
                     aiBriefSummary = aiBriefText,
                 )
 
-                val savedId = try {
-                    historyRepository.saveRepairReport(report)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to save repair report", e)
-                    0L
-                }
+                val savedId = cloudRepository.saveRepairReport(currentUserId, report)
+                    .onFailure { error ->
+                        Log.e(TAG, "Failed to save repair report to Firestore", error)
+                        _uiState.update {
+                            it.copy(
+                                snackbarMessage = "Cloud sync failed: ${error.localizedMessage ?: "Check connection"}",
+                            )
+                        }
+                    }
+                    .getOrDefault("")
 
                 val postIssues = IssueAnalyzer.analyze(afterSnapshot)
                 _uiState.update {
@@ -457,15 +522,29 @@ class NetfixViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun deleteHistoryReport(id: Long) {
+    fun deleteHistoryReport(reportId: String) {
         viewModelScope.launch {
-            historyRepository.deleteReport(id)
+            cloudRepository.deleteReport(currentUserId, reportId)
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = "Delete failed: ${error.localizedMessage ?: "Unknown error"}",
+                        )
+                    }
+                }
         }
     }
 
     fun clearAllHistory() {
         viewModelScope.launch {
-            historyRepository.clearAll()
+            cloudRepository.clearAllReports(currentUserId)
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = "Unable to clear cloud history: ${error.localizedMessage ?: "Unknown error"}",
+                        )
+                    }
+                }
         }
     }
 
