@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Netfix AI</string>
+    <string name="brand_wordmark">NETFIX AI</string>
+    <string name="brand_subtitle">NETWORK SCANNER &amp; REPAIR</string>
+    <string name="action_scan_now">SCAN NOW</string>
+    <string name="action_fix_all">FIX ALL ISSUES</string>
+    <string name="action_test_again">TEST AGAIN</string>
+    <string name="action_return_home">HOME</string>
+    <string name="label_internet_status">INTERNET STATUS</string>
+    <string name="label_network_type">NETWORK TYPE</string>
+    <string name="label_live_ping">LIVE PING</string>
+    <string name="label_connection_health">HEALTH SCORE</string>
+    <string name="cd_history">Scan history</string>
+    <string name="cd_permissions">Diagnostic permissions</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_rescan">Run scan again</string>
+    <string name="cd_delete_report">Delete report</string>
+</resources>
