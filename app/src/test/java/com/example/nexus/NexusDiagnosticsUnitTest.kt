@@ -1,10 +1,15 @@
 package com.example.nexus
 
+import com.example.model.LatencyProbeStats
+import com.example.nexus.engine.AdvancedAccessEngine
+import com.example.nexus.engine.AdvancedNetworkDiagnosticsEngine
 import com.example.nexus.engine.DeepSystemScanner
+import com.example.nexus.engine.GamingNetworkOptimizer
 import com.example.nexus.engine.RomConfigManager
 import com.example.nexus.engine.UpdateCenterManager
 import com.example.nexus.model.DiagnosticFinding
 import com.example.nexus.model.DiagnosticStatus
+import com.example.nexus.model.GamingNetworkMetrics
 import com.example.nexus.model.RepairCategory
 import com.example.nexus.model.RomBackupSnapshot
 import com.example.nexus.model.RomPropertyEntry
@@ -26,6 +31,39 @@ class NexusDiagnosticsUnitTest {
         evidence = "evidence=$id",
         possibleCause = "n/a",
         recommendedFix = "n/a",
+    )
+
+    private fun sampleGamingMetrics(
+        avgPing: Int?,
+        jitter: Int?,
+        loss: Int,
+    ) = GamingNetworkMetrics(
+        timestampMs = 1_700_000_000_000L,
+        avgPingMs = avgPing,
+        minPingMs = avgPing?.minus(4),
+        maxPingMs = avgPing?.plus(6),
+        pingSpreadMs = 10,
+        jitterMs = jitter,
+        packetLossPercent = loss,
+        connectionDrops = 0,
+        dnsResponseMs = 24,
+        routeStabilityLabel = "Consistent route",
+        routeStable = loss < 4,
+        transportLabel = "5G NR",
+        rawLatencyStats = LatencyProbeStats(
+            targetName = "Core Edge",
+            host = "1.1.1.1",
+            port = 443,
+            probesSent = 10,
+            probesSucceeded = 10 - (loss / 10),
+            avgPingMs = avgPing,
+            minPingMs = avgPing?.minus(4),
+            maxPingMs = avgPing?.plus(6),
+            jitterMs = jitter,
+            packetLossPercent = loss,
+            timeoutsCount = loss / 10,
+            sampleRttsMs = emptyList(),
+        ),
     )
 
     @Test
@@ -125,5 +163,63 @@ class NexusDiagnosticsUnitTest {
         assertTrue(UpdateCenterManager.isRemoteVersionNewer("1.0", "1.0.1"))
         assertFalse(UpdateCenterManager.isRemoteVersionNewer("1.2.0", "1.2.0"))
         assertFalse(UpdateCenterManager.isRemoteVersionNewer("2.0.0", "1.9.9"))
+    }
+
+    @Test
+    fun jioCarrierDetector_identifiesJioMccMncAndOperatorWithoutFalsePositives() {
+        assertTrue(AdvancedNetworkDiagnosticsEngine.isJioCarrier("Jio 4G", ""))
+        assertTrue(AdvancedNetworkDiagnosticsEngine.isJioCarrier("", "405872"))
+        assertTrue(AdvancedNetworkDiagnosticsEngine.isJioCarrier("IND-JIO", "405854"))
+        assertFalse(AdvancedNetworkDiagnosticsEngine.isJioCarrier("Airtel", "40410"))
+    }
+
+    @Test
+    fun dualStackEvaluator_flagsIpv6BlackholeAndIpv4MissingCleanly() {
+        val (statusBlackhole, msgBlackhole) = AdvancedNetworkDiagnosticsEngine.evaluateDualStack(
+            hasIpv4Addr = true,
+            hasIpv6Addr = true,
+            ipv4Reachable = true,
+            ipv6Reachable = false,
+            ipv4Ms = 35,
+            ipv6Ms = null,
+            hasMismatch = true,
+        )
+        assertEquals(DiagnosticStatus.WARNING, statusBlackhole)
+        assertTrue(msgBlackhole.contains("IPv6 route failed"))
+
+        val (statusClatMissing, msgClatMissing) = AdvancedNetworkDiagnosticsEngine.evaluateDualStack(
+            hasIpv4Addr = false,
+            hasIpv6Addr = true,
+            ipv4Reachable = false,
+            ipv6Reachable = true,
+            ipv4Ms = null,
+            ipv6Ms = 42,
+            hasMismatch = false,
+        )
+        assertEquals(DiagnosticStatus.WARNING, statusClatMissing)
+        assertTrue(msgClatMissing.contains("IPv4 route unreachable"))
+    }
+
+    @Test
+    fun adbPrivateDnsAllowlist_rejectsArbitraryOrInjectedHostnames() {
+        assertTrue(AdvancedAccessEngine.isSafePrivateDnsHostname("1dot1dot1dot1.cloudflare-dns.com"))
+        assertTrue(AdvancedAccessEngine.isSafePrivateDnsHostname("dns.google"))
+        assertFalse(AdvancedAccessEngine.isSafePrivateDnsHostname("dns.google; rm -rf /"))
+        assertFalse(AdvancedAccessEngine.isSafePrivateDnsHostname("evil.example.com"))
+    }
+
+    @Test
+    fun gamingOptimizer_neverClaimsPingImprovementWhenNoImprovementMeasured() {
+        val before = sampleGamingMetrics(avgPing = 54, jitter = 8, loss = 0)
+        val afterSame = sampleGamingMetrics(avgPing = 55, jitter = 9, loss = 0)
+        val noImprove = GamingNetworkOptimizer.evaluateOptimizationDelta(before, afterSame, "Socket reset")
+        assertFalse(noImprove.measuredImprovement)
+        assertTrue(noImprove.honestVerdict.contains("No ping reduction measured"))
+
+        val afterBetter = sampleGamingMetrics(avgPing = 40, jitter = 4, loss = 0)
+        val improved = GamingNetworkOptimizer.evaluateOptimizationDelta(before, afterBetter, "Socket reset")
+        assertTrue(improved.measuredImprovement)
+        assertEquals(-14, improved.pingDeltaMs)
+        assertTrue(improved.honestVerdict.contains("Measured improvement"))
     }
 }

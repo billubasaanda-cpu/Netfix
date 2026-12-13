@@ -22,12 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,11 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.CloudHistoryUiState
 import com.example.model.SystemSettingsTarget
 import com.example.network.SystemSettingsNavigator
+import com.example.nexus.model.NetworkConfigBackupRecord
+import com.example.nexus.model.NetworkRepairCandidate
 import com.example.nexus.model.UpdateStatus
 import com.example.nexus.viewmodel.NexusUiState
 import com.example.ui.components.MinimalCard
@@ -72,6 +71,13 @@ fun ToolsHubScreen(
     signedInUserName: String?,
     isFirebaseAvailable: Boolean,
     onRunNetworkLab: () -> Unit,
+    onRefreshPermissions: () -> Unit,
+    onRequestNetworkRepair: (NetworkRepairCandidate) -> Unit,
+    onConfirmNetworkRepair: () -> Unit,
+    onDismissNetworkRepair: () -> Unit,
+    onRollbackNetworkRepair: (NetworkConfigBackupRecord) -> Unit,
+    onRunGamingNetworkTest: () -> Unit,
+    onRunGamingOptimizeAndVerify: () -> Unit,
     onUpdateAdbUrl: (String) -> Unit,
     onTestAdbBridge: () -> Unit,
     onRunAdbCommand: (String) -> Unit,
@@ -106,7 +112,7 @@ fun ToolsHubScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Network diagnostics, authorized Android access layers, updates, and optional cloud backup.",
+                    text = "Advanced network repair, authorized Wireless/USB ADB & Shizuku access, updates, and cloud sync.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -129,225 +135,20 @@ fun ToolsHubScreen(
         }
 
         when (selectedTab) {
-            // 1. NETWORK LAB (DNS, Latency, Packet Loss, Wi-Fi, Mobile, Stability, Honest VPN)
+            // 1. ADVANCED NETWORK LAB & GAMING NETWORK OPTIMIZATION
             0 -> {
-                item {
-                    val net = uiState.networkLabSnapshot
-                    val t = uiState.telemetry
-                    MinimalCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Network Diagnostics",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            MonospaceBadge(
-                                text = if (t.networkConnected) t.networkTransportLabel.uppercase() else "OFFLINE",
-                                accentColor = if (t.networkConnected) semantic.healthy else semantic.critical,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = onRunNetworkLab,
-                            enabled = !uiState.isRunningNetworkLab,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("run_network_lab_button"),
-                            shape = MaterialTheme.shapes.small,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                        ) {
-                            if (uiState.isRunningNetworkLab) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Running Probes...", style = MaterialTheme.typography.labelLarge)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.Dns,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Run Full Network Lab Test", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-
-                        if (net != null) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = semantic.hairline)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            TelemetryRow(
-                                label = "Average Latency",
-                                value = net.coreLatencyStats.avgPingMs?.let { "$it ms (min ${net.coreLatencyStats.minPingMs ?: "--"} / max ${net.coreLatencyStats.maxPingMs ?: "--"})" } ?: "Unreachable",
-                            )
-                            TelemetryRow(
-                                label = "Jitter",
-                                value = net.coreLatencyStats.jitterMs?.let { "$it ms" } ?: "N/A",
-                            )
-                            TelemetryRow(
-                                label = "Packet Loss",
-                                value = "${net.coreLatencyStats.packetLossPercent}% (${net.coreLatencyStats.probesSucceeded}/${net.coreLatencyStats.probesSent} ok)",
-                                valueColor = when {
-                                    net.coreLatencyStats.packetLossPercent >= 15 -> semantic.critical
-                                    net.coreLatencyStats.packetLossPercent >= 4 -> semantic.warning
-                                    else -> semantic.healthy
-                                },
-                            )
-                            TelemetryRow(
-                                label = "Connection Stability",
-                                value = if (net.interruptionsDuringScan == 0 && net.coreLatencyStats.packetLossPercent < 4) {
-                                    "Stable (0 flaps)"
-                                } else {
-                                    "Unstable (${net.interruptionsDuringScan} flap(s))"
-                                },
-                                showDivider = false,
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Live TCP RTT: ${t.livePingMs?.let { "$it ms" } ?: "Probing..."} · Run the Network Lab test for full DNS, jitter, packet loss, Wi-Fi, and mobile diagnostics.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                // Wi-Fi & Mobile Transport Details
-                item {
-                    val net = uiState.networkLabSnapshot
-                    val t = uiState.telemetry
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(title = "Wi-Fi & Mobile Diagnostics")
-                        MinimalCard {
-                            TelemetryRow(
-                                label = "Active Transport",
-                                value = net?.interfaceInfo?.transportLabel ?: t.networkTransportLabel,
-                            )
-                            TelemetryRow(
-                                label = "Interface / MTU",
-                                value = if (net != null) {
-                                    "${net.interfaceInfo.interfaceName ?: "Default"} · MTU ${if (net.interfaceInfo.mtu > 0) net.interfaceInfo.mtu else "Auto"}"
-                                } else {
-                                    "Run Network Lab test"
-                                },
-                            )
-                            TelemetryRow(
-                                label = "Mobile Radio",
-                                value = net?.radioInfo?.let { "${it.generationLabel} · ${it.signalNote}" }
-                                    ?: if (uiState.hasPhoneStatePermission) "Ready to measure" else "Grant optional Phone State for 4G/5G detail",
-                            )
-                            TelemetryRow(
-                                label = "Dual-Stack (IPv4/IPv6)",
-                                value = net?.routingInfo?.let {
-                                    "IPv4 ${if (it.ipv4Reachable) "${it.ipv4AvgMs ?: "--"}ms" else "No"} · IPv6 ${if (it.ipv6Reachable) "${it.ipv6AvgMs ?: "--"}ms" else "No"}"
-                                } ?: "Run Network Lab test",
-                            )
-                            TelemetryRow(
-                                label = "Metered / Private DNS",
-                                value = "${if (net?.interfaceInfo?.isMetered == true) "Metered" else "Unmetered"} · ${t.privateDnsHost ?: "Automatic"}",
-                                showDivider = false,
-                            )
-                        }
-                    }
-                }
-
-                // DNS Resolution Benchmark Table
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(title = "DNS Resolution Benchmark")
-                        MinimalCard {
-                            if (uiState.dnsBenchmarks.isEmpty()) {
-                                Text(
-                                    text = "Run Network Lab to benchmark your system resolver against Cloudflare (1.1.1.1), Google (8.8.8.8), and Quad9 (9.9.9.9).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                uiState.dnsBenchmarks.forEachIndexed { idx, dns ->
-                                    TelemetryRow(
-                                        label = dns.providerName + if (dns.isSystemDefault) " (Active)" else "",
-                                        value = if (dns.reachable && dns.latencyMs != null) {
-                                            "${dns.latencyMs} ms · ${dns.resolverIp}"
-                                        } else {
-                                            "Timeout · ${dns.resolverIp}"
-                                        },
-                                        valueColor = if (dns.reachable) MaterialTheme.colorScheme.onSurface else semantic.critical,
-                                        showDivider = idx < uiState.dnsBenchmarks.lastIndex,
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    SystemSettingsNavigator.openSettings(
-                                        context,
-                                        SystemSettingsTarget.PRIVATE_DNS_OR_NETWORK,
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("open_private_dns_settings_button"),
-                                shape = MaterialTheme.shapes.small,
-                            ) {
-                                Text("Open Android Private DNS Settings", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
-
-                // Optional VPN Diagnostics (Explicit Honesty Notice)
-                item {
-                    val t = uiState.telemetry
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(title = "VPN Diagnostics")
-                        MinimalCard {
-                            TelemetryRow(
-                                label = "VPN Tunnel State",
-                                value = if (t.vpnActive) "Active VPN Detected" else "Inactive",
-                                valueColor = if (t.vpnActive) semantic.warning else semantic.healthy,
-                                showDivider = false,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Important: A VPN does NOT automatically improve gaming ping. VPN encryption and relay hops frequently increase latency unless your ISP has a broken route to a specific region.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    SystemSettingsNavigator.openSettings(
-                                        context,
-                                        SystemSettingsTarget.VPN_SETTINGS,
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("open_vpn_settings_button"),
-                                shape = MaterialTheme.shapes.small,
-                            ) {
-                                Text("Manage Android VPN Settings", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
+                advancedNetworkLabItems(
+                    uiState = uiState,
+                    onRunNetworkLab = onRunNetworkLab,
+                    onRequestPhonePermissionResult = onRefreshPermissions,
+                    onRequestNetworkRepair = onRequestNetworkRepair,
+                    onRollbackNetworkRepair = onRollbackNetworkRepair,
+                    onRunGamingNetworkTest = onRunGamingNetworkTest,
+                    onRunGamingOptimizeAndVerify = onRunGamingOptimizeAndVerify,
+                )
             }
 
-            // 2. ADVANCED ANDROID ACCESS (Normal / ADB / Shizuku / Root)
+            // 2. ADVANCED ANDROID ACCESS (Normal / Wireless & USB ADB / Shizuku / Root)
             1 -> {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -390,12 +191,12 @@ fun ToolsHubScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeader(
-                            title = "Level 2 · Authorized ADB Bridge",
+                            title = "Level 2 · Wireless & USB ADB Bridge",
                             trailing = if (uiState.adbBridgeConnected) "CONNECTED" else "DISCONNECTED",
                         )
                         MinimalCard {
                             Text(
-                                text = "Connect to an explicitly authorized local ADB companion bridge (PC or Termux Wireless Debugging). Only allowlisted read-only diagnostic commands are permitted. Connections are never simulated.",
+                                text = "Connect to an explicitly authorized ADB companion bridge via Wireless Debugging (Termux/LAN) or USB Debugging (`adb reverse tcp:8787 tcp:8787`). Every command requires authorization and connections are never simulated.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -440,7 +241,7 @@ fun ToolsHubScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "ALLOWLISTED DIAGNOSTIC COMMANDS",
+                                text = "ALLOWLISTED NETWORK & SYSTEM DIAGNOSTIC COMMANDS",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -664,7 +465,6 @@ fun ToolsHubScreen(
                     }
                 }
 
-                // Changelog
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeader(title = "Changelog")
@@ -695,7 +495,6 @@ fun ToolsHubScreen(
                     }
                 }
 
-                // Consent-Gated Cloud Backup
                 if (isFirebaseAvailable) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -805,5 +604,17 @@ fun ToolsHubScreen(
         }
 
         item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    // Explicit Confirmation Sheet Before Every Network Modification
+    val pendingRepair = uiState.pendingNetworkRepair
+    if (pendingRepair != null) {
+        NetworkRepairConfirmationSheet(
+            candidate = pendingRepair,
+            adbBridgeConnected = uiState.adbBridgeConnected,
+            isExecuting = uiState.isExecutingNetworkRepair,
+            onConfirm = onConfirmNetworkRepair,
+            onDismiss = onDismissNetworkRepair,
+        )
     }
 }

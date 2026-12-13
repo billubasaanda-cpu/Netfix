@@ -293,6 +293,7 @@ enum class SystemSettingsTarget {
     VPN_SETTINGS,
     SECURITY_SETTINGS,
     DEVICE_INFO,
+    APN_SETTINGS,
 }
 
 data class SettingsConfirmationRequest(

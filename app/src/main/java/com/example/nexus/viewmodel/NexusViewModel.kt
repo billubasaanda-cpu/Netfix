@@ -14,17 +14,25 @@ import com.example.model.NetworkScanSnapshot
 import com.example.network.NetworkMonitor
 import com.example.network.NetworkScanner
 import com.example.nexus.engine.AdvancedAccessEngine
+import com.example.nexus.engine.AdvancedNetworkDiagnosticsEngine
 import com.example.nexus.engine.DeepSystemScanner
+import com.example.nexus.engine.GamingNetworkOptimizer
+import com.example.nexus.engine.NetworkAutoRepairEngine
 import com.example.nexus.engine.RomConfigManager
 import com.example.nexus.engine.SafeSystemRepairEngine
 import com.example.nexus.engine.SystemTelemetryCollector
 import com.example.nexus.engine.UpdateCenterManager
 import com.example.nexus.model.AdbCommandExecutionResult
+import com.example.nexus.model.AdvancedNetworkScanReport
 import com.example.nexus.model.DeepScanProgress
 import com.example.nexus.model.DeepScanResult
 import com.example.nexus.model.DeviceTelemetrySnapshot
 import com.example.nexus.model.DiagnosticFinding
+import com.example.nexus.model.GamingNetworkMetrics
+import com.example.nexus.model.GamingOptimizationResult
 import com.example.nexus.model.InstalledGameInfo
+import com.example.nexus.model.NetworkConfigBackupRecord
+import com.example.nexus.model.NetworkRepairCandidate
 import com.example.nexus.model.RepairSessionStep
 import com.example.nexus.model.RomBackupDiffItem
 import com.example.nexus.model.RomBackupSnapshot
@@ -64,6 +72,13 @@ data class NexusUiState(
     val installedGames: List<InstalledGameInfo> = emptyList(),
     val selectedGamePackage: String? = null,
     val networkLabSnapshot: NetworkScanSnapshot? = null,
+    val advancedNetworkReport: AdvancedNetworkScanReport? = null,
+    val pendingNetworkRepair: NetworkRepairCandidate? = null,
+    val isExecutingNetworkRepair: Boolean = false,
+    val networkRepairBackups: List<NetworkConfigBackupRecord> = emptyList(),
+    val gamingNetworkMetrics: GamingNetworkMetrics? = null,
+    val gamingOptimizationResult: GamingOptimizationResult? = null,
+    val isRunningGamingNetworkTest: Boolean = false,
     val dnsBenchmarks: List<DnsBenchmarkResult> = emptyList(),
     val isRunningNetworkLab: Boolean = false,
     val isScanning: Boolean = false,
@@ -108,6 +123,22 @@ class NexusViewModel(
     )
     private val romConfigManager = RomConfigManager(appContext, telemetryCollector)
     private val accessEngine = AdvancedAccessEngine(appContext)
+    private val advancedNetworkEngine = AdvancedNetworkDiagnosticsEngine(
+        context = appContext,
+        networkScanner = networkScanner,
+        networkMonitor = networkMonitor,
+    )
+    private val networkAutoRepairEngine = NetworkAutoRepairEngine(
+        context = appContext,
+        telemetryCollector = telemetryCollector,
+        networkScanner = networkScanner,
+        accessEngine = accessEngine,
+    )
+    private val gamingNetworkOptimizer = GamingNetworkOptimizer(
+        context = appContext,
+        networkScanner = networkScanner,
+        networkMonitor = networkMonitor,
+    )
     private val repairEngine = SafeSystemRepairEngine(appContext, telemetryCollector, networkScanner)
     private val updateManager = UpdateCenterManager(appContext)
 
@@ -137,7 +168,15 @@ class NexusViewModel(
         refreshDashboardTelemetry()
         refreshRomConfiguration()
         refreshPrivilegeStatuses()
+        refreshNetworkBackups()
         startLiveLatencyMonitor()
+    }
+
+    fun refreshNetworkBackups() {
+        viewModelScope.launch {
+            val backups = networkAutoRepairEngine.listBackups()
+            _uiState.update { it.copy(networkRepairBackups = backups) }
+        }
     }
 
     fun toggleTheme() {
@@ -507,25 +546,139 @@ class NexusViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRunningNetworkLab = true) }
             try {
-                val netSnap = networkScanner.runCompleteScan(
-                    activeGame = GameProfile.GENERAL,
-                    onProgress = {},
-                )
+                val report = advancedNetworkEngine.runAdvancedNetworkScan()
+                val backups = networkAutoRepairEngine.listBackups()
                 _uiState.update {
                     it.copy(
-                        networkLabSnapshot = netSnap,
-                        dnsBenchmarks = netSnap.dnsBenchmarks,
+                        advancedNetworkReport = report,
+                        networkLabSnapshot = report.baseSnapshot,
+                        dnsBenchmarks = report.baseSnapshot.dnsBenchmarks,
+                        networkRepairBackups = backups,
                         telemetry = it.telemetry.copy(
-                            livePingMs = netSnap.coreLatencyStats.avgPingMs ?: it.telemetry.livePingMs,
+                            livePingMs = report.baseSnapshot.coreLatencyStats.avgPingMs ?: it.telemetry.livePingMs,
                         ),
                         isRunningNetworkLab = false,
+                        snackbarMessage = if (report.repairCandidates.isEmpty()) {
+                            "Advanced network scan complete: no network issues detected."
+                        } else {
+                            "Advanced network scan found ${report.repairCandidates.size} actionable issue(s)."
+                        },
                     )
                 }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isRunningNetworkLab = false,
-                        snackbarMessage = "Network test failed: ${e.localizedMessage ?: "Offline"}",
+                        snackbarMessage = "Network scan failed: ${e.localizedMessage ?: "Offline"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun requestNetworkRepairConfirmation(candidate: NetworkRepairCandidate) {
+        _uiState.update { it.copy(pendingNetworkRepair = candidate) }
+    }
+
+    fun dismissNetworkRepairConfirmation() {
+        _uiState.update { it.copy(pendingNetworkRepair = null) }
+    }
+
+    fun confirmAndExecuteNetworkRepair(activityContext: Context) {
+        val candidate = _uiState.value.pendingNetworkRepair ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExecutingNetworkRepair = true) }
+            try {
+                val state = _uiState.value
+                val record = networkAutoRepairEngine.executeConfirmedRepair(
+                    activityContext = activityContext,
+                    candidate = candidate,
+                    adbBridgeUrl = state.adbBridgeUrl,
+                    adbBridgeConnected = state.adbBridgeConnected,
+                )
+                val updatedBackups = networkAutoRepairEngine.listBackups()
+                _uiState.update {
+                    it.copy(
+                        pendingNetworkRepair = null,
+                        isExecutingNetworkRepair = false,
+                        networkRepairBackups = updatedBackups,
+                        snackbarMessage = record.verificationSummary,
+                    )
+                }
+                refreshDashboardTelemetry()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        pendingNetworkRepair = null,
+                        isExecutingNetworkRepair = false,
+                        snackbarMessage = "Network repair failed: ${e.localizedMessage ?: "Unknown error"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun rollbackNetworkRepair(activityContext: Context, record: NetworkConfigBackupRecord) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val updated = networkAutoRepairEngine.rollbackBackup(
+                activityContext = activityContext,
+                record = record,
+                adbBridgeUrl = state.adbBridgeUrl,
+                adbBridgeConnected = state.adbBridgeConnected,
+            )
+            val backups = networkAutoRepairEngine.listBackups()
+            _uiState.update {
+                it.copy(
+                    networkRepairBackups = backups,
+                    snackbarMessage = updated.verificationSummary,
+                )
+            }
+        }
+    }
+
+    fun runGamingNetworkDiagnostics() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningGamingNetworkTest = true) }
+            try {
+                val metrics = gamingNetworkOptimizer.measureGamingNetworkMetrics()
+                _uiState.update {
+                    it.copy(
+                        gamingNetworkMetrics = metrics,
+                        isRunningGamingNetworkTest = false,
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isRunningGamingNetworkTest = false,
+                        snackbarMessage = "Gaming network test failed: ${e.localizedMessage ?: "Offline"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun runGamingNetworkOptimizeAndVerify() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningGamingNetworkTest = true) }
+            try {
+                val result = gamingNetworkOptimizer.runOptimizeAndVerify()
+                _uiState.update {
+                    it.copy(
+                        gamingNetworkMetrics = result.after,
+                        gamingOptimizationResult = result,
+                        isRunningGamingNetworkTest = false,
+                        snackbarMessage = result.honestVerdict,
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isRunningGamingNetworkTest = false,
+                        snackbarMessage = "Gaming optimization failed: ${e.localizedMessage ?: "Offline"}",
                     )
                 }
             }

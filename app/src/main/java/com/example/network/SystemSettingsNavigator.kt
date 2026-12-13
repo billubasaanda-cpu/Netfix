@@ -119,6 +119,14 @@ object SystemSettingsNavigator {
                 Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
                 Intent(Settings.ACTION_SETTINGS),
             )
+
+            SystemSettingsTarget.APN_SETTINGS -> listOf(
+                Intent(Settings.ACTION_APN_SETTINGS),
+                Intent(Settings.ACTION_DATA_ROAMING_SETTINGS),
+                Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS),
+            )
         }
 
         val pm = context.packageManager
